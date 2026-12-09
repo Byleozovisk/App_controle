@@ -4,11 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Metas &amp; Notas • Controle Vida</title>
+  <meta name="theme-color" content="#122B22">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="../../shared/theme.js"></script>
   <link rel="stylesheet" href="../../shared/tokens.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="../../shared/v22-module.css">
 </head>
-<body>
+<body data-module="metas-notas">
   <div class="wrap">
     <div class="top">
       <div class="tabs" role="tablist" aria-label="Seções de Metas e Notas">
@@ -62,97 +67,174 @@
       </section>
     </main>
 
-    <!-- Seção Notas (Protótipo estilo Obsidian) -->
+    <!-- Seção Notas (Experiência Obsidian × V22) -->
     <main id="viewNotas" hidden>
-      <div class="vault-toolbar">
-        <div class="vault-left-tools">
-          <button type="button" class="btn" id="btnToggleVaultNav">📁 Pastas &amp; Notas</button>
-          <button type="button" class="btn primary" id="btnNewNote">+ Nova Nota</button>
-        </div>
-        <div class="vault-modes" role="tablist" aria-label="Modo de visualização das notas">
-          <button type="button" class="mode-btn" data-nmode="edit" aria-selected="false">Editar</button>
-          <button type="button" class="mode-btn hide-mobile" data-nmode="split" aria-selected="true">Dividido</button>
-          <button type="button" class="mode-btn" data-nmode="read" aria-selected="false">Leitura</button>
-          <button type="button" class="mode-btn" data-nmode="graph" aria-selected="false">🕸️ Grafo</button>
-        </div>
-      </div>
-
-      <div class="vault-shell">
-        <aside class="vault-sidebar" id="vaultSidebar">
-          <div class="sidebar-block">
-            <div class="sidebar-head">
-              <strong>Pastas</strong>
-              <button type="button" class="btn sm" id="btnNewFolder" title="Nova pasta">+ Pasta</button>
-            </div>
-            <div class="folder-list" id="folderList"></div>
+      <div class="obs-app" id="obsApp">
+        <!-- Ribbon Vertical (estilo Obsidian em verde floresta V22) -->
+        <aside class="obs-ribbon" aria-label="Barra rápida do cofre">
+          <div class="obs-ribbon-top">
+            <button type="button" class="obs-rbtn active" id="btnToggleVaultNav" title="Alternar explorador de arquivos" aria-label="Alternar explorador">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+            </button>
+            <button type="button" class="obs-rbtn" id="btnQuickSwitcher" title="Busca rápida de notas (Ctrl+K)" aria-label="Busca rápida">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            </button>
+            <button type="button" class="obs-rbtn" id="btnNewNote" title="Nova nota" aria-label="Nova nota">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            </button>
+            <button type="button" class="obs-rbtn" id="btnDailyNote" title="Abrir ou criar Nota Diária de hoje" aria-label="Nota diária">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </button>
+            <button type="button" class="obs-rbtn" id="btnRibbonGraph" data-nmode="graph" title="Grafo Global de conexões" aria-label="Grafo global">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><line x1="8.6" y1="7.5" x2="15.4" y2="7.5"/><line x1="7.5" y1="8.6" x2="10.7" y2="15.3"/><line x1="16.5" y1="8.6" x2="13.3" y2="15.3"/></svg>
+            </button>
           </div>
-
-          <div class="sidebar-block notes-list-block">
-            <div class="sidebar-head">
-              <strong id="notesListTitle">Notas</strong>
-            </div>
-            <input type="search" id="notaBusca" class="search-in" placeholder="Buscar título, texto ou #tag...">
-            <div class="note-items" id="noteItemsList"></div>
+          <div class="obs-ribbon-bot">
+            <button type="button" class="obs-rbtn active" id="btnToggleInspector" title="Alternar painel direito (Grafo Local, Sumário e Backlinks)" aria-label="Alternar painel direito">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+            </button>
           </div>
         </aside>
 
-        <section class="vault-main" id="vaultMain">
-          <!-- Workspace de Nota (Editar / Dividido / Leitura) -->
-          <div class="note-workspace" id="noteWorkspace">
+        <!-- Explorador Esquerdo (Árvore de Pastas / Busca / Tags) -->
+        <aside class="obs-explorer" id="vaultSidebar" aria-label="Explorador do cofre">
+          <div class="obs-exp-tabs" role="tablist">
+            <button type="button" class="obs-exp-tab active" data-exptab="files" title="Arquivos e pastas">Arquivos</button>
+            <button type="button" class="obs-exp-tab" data-exptab="search" title="Buscar em todas as notas">Busca</button>
+            <button type="button" class="obs-exp-tab" data-exptab="tags" title="Explorar #tags">Tags</button>
+          </div>
+
+          <!-- Aba Arquivos (Árvore Expansível) -->
+          <div class="obs-exp-pane" id="expPaneFiles">
+            <div class="obs-exp-actions">
+              <span class="obs-vault-name" id="obsVaultCount">Cofre</span>
+              <div class="obs-exp-btns">
+                <button type="button" class="obs-ico-btn" id="btnTreeNewNote" title="Nova nota">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+                </button>
+                <button type="button" class="obs-ico-btn" id="btnNewFolder" title="Nova pasta">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+                </button>
+                <button type="button" class="obs-ico-btn" id="btnToggleAllFolders" title="Expandir ou recolher todas as pastas">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="7 8 12 3 17 8"/><polyline points="7 16 12 21 17 16"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="obs-tree" id="obsTree"></div>
+          </div>
+
+          <!-- Aba Busca -->
+          <div class="obs-exp-pane" id="expPaneSearch" hidden>
+            <div class="obs-search-box">
+              <input type="search" id="notaBusca" class="search-in" placeholder="Buscar texto, título ou #tag...">
+            </div>
+            <div class="obs-search-results" id="obsSearchResults"></div>
+          </div>
+
+          <!-- Aba Tags -->
+          <div class="obs-exp-pane" id="expPaneTags" hidden>
+            <div class="obs-tags-list" id="obsTagsList"></div>
+          </div>
+        </aside>
+
+        <!-- Área Central (Abas + Documento ao Vivo / Grafo Global + Barra de Status) -->
+        <section class="obs-center" id="vaultMain">
+          <!-- Barra de Abas Abertas (Obsidian Tabs) -->
+          <div class="obs-tabs-bar">
+            <button type="button" class="obs-ico-btn obs-mob-menu" id="btnMobExplorer" title="Abrir explorador" aria-label="Abrir explorador">☰</button>
+            <div class="obs-open-tabs" id="obsOpenTabs" role="tablist" aria-label="Notas abertas"></div>
+            <button type="button" class="obs-ico-btn obs-add-tab" id="btnTabNewNote" title="Nova aba de nota" aria-label="Nova nota">+</button>
+          </div>
+
+          <!-- Workspace do Documento -->
+          <div class="obs-doc-wrap" id="noteWorkspace">
             <div class="note-empty" id="noteEmptyState" hidden>
-              <p>Selecione uma nota na lateral ou crie uma nova nota para começar.</p>
-              <button type="button" class="btn primary" id="btnEmptyNewNote">+ Criar Primeira Nota</button>
+              <div class="obs-empty-card">
+                <h3>Nenhuma nota aberta</h3>
+                <p>Selecione um arquivo na árvore à esquerda, use <code>Ctrl+K</code> para buscar ou crie uma nova nota.</p>
+                <div class="obs-empty-acts">
+                  <button type="button" class="btn primary" id="btnEmptyNewNote">+ Criar Nova Nota</button>
+                  <button type="button" class="btn" id="btnEmptyDaily">📅 Nota de Hoje</button>
+                </div>
+              </div>
             </div>
 
-            <div id="noteActiveWrap">
-              <div class="note-topbar">
-                <input type="text" id="noteTitleInput" class="note-title-in" placeholder="Título da nota..." maxlength="90">
-                <div class="note-topbar-acts">
-                  <select id="noteFolderSelect" aria-label="Pasta da nota"></select>
-                  <button type="button" class="btn sm" id="btnPinNote" title="Fixar nota">📌 Fixar</button>
-                  <button type="button" class="btn sm danger" id="btnDelNote" title="Excluir nota">Excluir</button>
+            <div class="obs-active-doc" id="noteActiveWrap">
+              <!-- Breadcrumb & Controles de Modo -->
+              <div class="obs-doc-nav">
+                <div class="obs-nav-left">
+                  <button type="button" class="obs-ico-btn" id="btnHistBack" title="Voltar nota anterior" disabled>←</button>
+                  <button type="button" class="obs-ico-btn" id="btnHistFwd" title="Avançar nota" disabled>→</button>
+                  <div class="obs-breadcrumb" id="obsBreadcrumb"></div>
+                </div>
+                <div class="obs-nav-right">
+                  <div class="vault-modes obs-compact-modes" role="tablist" aria-label="Modo da nota">
+                    <button type="button" class="mode-btn" data-nmode="edit" aria-selected="true" title="Editar em Markdown ao vivo">Editar</button>
+                    <button type="button" class="mode-btn" data-nmode="read" aria-selected="false" title="Modo leitura limpa">Leitura</button>
+                    <button type="button" class="mode-btn" data-nmode="graph" aria-selected="false" title="Grafo global">Grafo</button>
+                  </div>
+                  <button type="button" class="obs-ico-btn" id="btnPinNote" title="Fixar nota">📌</button>
+                  <button type="button" class="obs-ico-btn danger" id="btnDelNote" title="Excluir nota">🗑️</button>
                 </div>
               </div>
 
-              <div class="editor-grid" id="editorGrid" data-mode="split">
-                <div class="editor-pane" id="editorPane">
-                  <div class="pane-label">
-                    <span>Markdown • Use <code>[[Nota]]</code> para conectar e <code>#tag</code> para agrupar</span>
-                  </div>
-                  <div class="editor-wrap">
-                    <textarea id="noteEditor" placeholder="Escreva aqui...&#10;&#10;Dica: digite [[ para criar ou ligar outra nota, ou - [ ] para checklist."></textarea>
-                    <div class="wikilink-menu" id="wikiMenu" hidden></div>
-                  </div>
-                </div>
+              <!-- Folha do Documento (Estilo Obsidian Zen) -->
+              <div class="obs-sheet-scroll" id="obsSheetScroll">
+                <div class="obs-sheet">
+                  <!-- Título Inline sem borda -->
+                  <input type="text" id="noteTitleInput" class="obs-inline-title" placeholder="Sem título..." maxlength="110">
 
-                <div class="preview-pane" id="previewPane">
-                  <div class="pane-label"><span>Visualização &amp; Links</span></div>
-                  <div class="md-preview" id="notePreview"></div>
-                </div>
-              </div>
+                  <!-- Propriedades da Nota (Obsidian Properties) -->
+                  <div class="obs-props">
+                    <label class="obs-prop-chip">
+                      <span>📁</span>
+                      <select id="noteFolderSelect" aria-label="Pasta da nota"></select>
+                    </label>
+                    <div class="obs-prop-tags" id="obsPropTags"></div>
+                    <span class="obs-prop-meta" id="obsUpdatedAt"></span>
+                  </div>
 
-              <div class="links-panel" id="noteLinksPanel">
-                <div class="links-col">
-                  <small>Links nesta nota</small>
-                  <div class="links-chips" id="outgoingLinks"></div>
-                </div>
-                <div class="links-col">
-                  <small>Backlinks (notas que citam esta)</small>
-                  <div class="links-chips" id="incomingLinks"></div>
+                  <!-- Barra de Comandos Markdown Rápidos (visível em Editar) -->
+                  <div class="obs-md-bar" id="obsMdBar">
+                    <button type="button" data-md-cmd="h1" title="Título H1">H1</button>
+                    <button type="button" data-md-cmd="h2" title="Subtítulo H2">H2</button>
+                    <button type="button" data-md-cmd="bold" title="Negrito (**texto**)"><b>B</b></button>
+                    <button type="button" data-md-cmd="italic" title="Itálico (*texto*)"><i>I</i></button>
+                    <button type="button" data-md-cmd="highlight" title="Destaque (==texto==)">==</button>
+                    <button type="button" data-md-cmd="check" title="Checklist (- [ ])">☑</button>
+                    <button type="button" data-md-cmd="bullet" title="Lista (- )">• Lista</button>
+                    <button type="button" data-md-cmd="quote" title="Citação (> )">❝</button>
+                    <button type="button" data-md-cmd="callout" title="Callout estilo Obsidian">[!tip]</button>
+                    <button type="button" data-md-cmd="wiki" title="Conectar nota ([[Nota]])">[[Link]]</button>
+                  </div>
+
+                  <div class="editor-grid" id="editorGrid" data-mode="edit">
+                    <div class="editor-pane" id="editorPane">
+                      <div class="editor-wrap">
+                        <div id="obsEditor" class="obs-wysiwyg" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true" aria-label="Editor da nota" data-placeholder="Comece a escrever... (# Título, **negrito**, *itálico*, - lista, - [ ] tarefa, [[Nota]])"></div>
+                        <div class="wikilink-menu" id="wikiMenu" hidden></div>
+                      </div>
+                    </div>
+
+                    <div class="preview-pane" id="previewPane">
+                      <div class="md-preview" id="notePreview"></div>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- Visão em Grafo (Rede Neural de Conexões) -->
+          <!-- Visão em Grafo Global -->
           <div class="graph-workspace" id="graphWorkspace" hidden>
             <div class="graph-bar">
               <div class="graph-controls">
+                <button type="button" class="btn sm" id="btnCloseGraph">← Voltar à nota</button>
                 <label class="chk-inline">
                   <input type="checkbox" id="chkGraphTags" checked>
-                  <span>Conectar também por #tags em comum</span>
+                  <span>Conectar #tags</span>
                 </label>
-                <button type="button" class="btn sm" id="btnResetGraph">Recentrar grafo</button>
+                <button type="button" class="btn sm" id="btnResetGraph">Recentrar</button>
               </div>
               <span class="sub" id="graphStats">0 nós • 0 conexões</span>
             </div>
@@ -162,7 +244,66 @@
             </div>
             <div class="graph-legend" id="graphLegend"></div>
           </div>
+
+          <!-- Barra de Status estilo Obsidian -->
+          <footer class="obs-statusbar" id="obsStatusBar">
+            <span id="obsStatusMode">Live Preview</span>
+            <div class="obs-status-right">
+              <span id="obsStatusLinks">0 backlinks</span>
+              <span id="obsStatusWords">0 palavras</span>
+              <span id="obsStatusChars">0 caracteres</span>
+            </div>
+          </footer>
         </section>
+
+        <!-- Painel Direito Retrátil (Grafo Local + Sumário + Backlinks) -->
+        <aside class="obs-inspector" id="obsInspector" aria-label="Inspetor da nota">
+          <div class="obs-insp-section">
+            <div class="obs-insp-head">
+              <strong>Grafo Local</strong>
+              <button type="button" class="obs-insp-link" id="btnOpenGlobalFromLocal">Expandir ↗</button>
+            </div>
+            <div class="obs-local-graph-wrap">
+              <canvas id="localGraphCanvas"></canvas>
+            </div>
+          </div>
+
+          <div class="obs-insp-section">
+            <div class="obs-insp-head">
+              <strong>Sumário</strong>
+              <span class="obs-insp-cnt" id="outlineCount">0</span>
+            </div>
+            <div class="obs-outline-list" id="obsOutline"></div>
+          </div>
+
+          <div class="obs-insp-section">
+            <div class="obs-insp-head">
+              <strong>Backlinks</strong>
+              <span class="obs-insp-cnt" id="incomingCount">0</span>
+            </div>
+            <div class="obs-links-list" id="incomingLinks"></div>
+          </div>
+
+          <div class="obs-insp-section">
+            <div class="obs-insp-head">
+              <strong>Links de Saída</strong>
+              <span class="obs-insp-cnt" id="outgoingCount">0</span>
+            </div>
+            <div class="obs-links-list" id="outgoingLinks"></div>
+          </div>
+        </aside>
+      </div>
+
+      <!-- Quick Switcher Modal (Ctrl+K estilo Obsidian) -->
+      <div class="obs-qs-ov" id="obsQuickModal" hidden role="dialog" aria-modal="true" aria-label="Busca rápida de notas">
+        <div class="obs-qs-box">
+          <input type="text" id="obsQuickInput" class="obs-qs-input" placeholder="Ir para nota ou digitar nome para criar nova..." autocomplete="off">
+          <div class="obs-qs-list" id="obsQuickList"></div>
+          <div class="obs-qs-foot">
+            <span><code>↵</code> abrir ou criar</span>
+            <span><code>Esc</code> fechar</span>
+          </div>
+        </div>
       </div>
     </main>
   </div>

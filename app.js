@@ -33,13 +33,22 @@
       icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.5-1.4 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.1 3 5.5l7 7Z"/></svg>'
     },
     {
-      id: "metas-notas",
-      label: "Metas & Notas",
+      id: "metas",
+      label: "Metas",
       shortLabel: "Metas",
-      subtitle: "Objetivos & anotações",
-      src: "modules/metas-notas/index.html",
+      subtitle: "Objetivos & progresso",
+      src: "modules/metas-notas/index.html?view=metas",
       eager: false,
       icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>'
+    },
+    {
+      id: "notas",
+      label: "Notas",
+      shortLabel: "Notas",
+      subtitle: "Cofre, pastas & grafo",
+      src: "modules/metas-notas/index.html?view=notas",
+      eager: false,
+      icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>'
     }
   ];
 
@@ -53,9 +62,11 @@
 
   function resolveInitialTab() {
     var hash = (window.location.hash || "").replace(/^#/, "");
+    if (hash === "metas-notas") hash = "metas";
     if (MODULES.some(function (m) { return m.id === hash; })) return hash;
     try {
       var saved = localStorage.getItem(TAB_KEY);
+      if (saved === "metas-notas") saved = "metas";
       if (MODULES.some(function (m) { return m.id === saved; })) return saved;
     } catch (e) {}
     return "trabalho";

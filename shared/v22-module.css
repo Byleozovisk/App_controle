@@ -1,0 +1,821 @@
+/* ==========================================================================
+   Controle Vida — Camada Visual V22 (Organic Clean Bento) para Módulos
+   Preserva 100% da estrutura DOM e funcionalidades originais.
+   ========================================================================== */
+
+:root {
+  --bg: #F3F5F4;
+  --surface: #FFFFFF;
+  --surface-alt: #F8FAF9;
+  --surface-2: #F8FAF9;
+  --ink: #111827;
+  --muted: #6B7280;
+
+  --dark-accent: #122B22;
+  --dark-deep: #0F241D;
+  --dark-wave: #1E4637;
+  --brand: #2A5C43;
+  --navy: #122B22;
+  --cyan: #A3E6C5;
+  --mint: #A3E6C5;
+  --mint-bright: #6EE7B7;
+  --sky: #2A5C43;
+  --peach: #FDBA74;
+  --peach-soft: #FED7AA;
+  --lavender: #C4B5FD;
+
+  --track: #E8ECEA;
+  --line: #E5E7EB;
+  --red: #d64545;
+  --red-soft: rgba(214, 69, 69, 0.12);
+  --red-row: rgba(214, 69, 69, 0.11);
+  --amber: #e8a317;
+  --amber-soft: rgba(232, 163, 23, 0.16);
+  --green: #2e9e5b;
+  --green-soft: rgba(46, 158, 91, 0.14);
+  --green-row: rgba(46, 158, 91, 0.11);
+  --green-boost: rgba(46, 158, 91, 0.22);
+  --blue: #0a5ad6;
+  --blue-soft: rgba(10, 90, 214, 0.12);
+  --purple: #7C5CFA;
+  --purple-ink: #5B3FD1;
+  --purple-soft: rgba(196, 181, 253, 0.24);
+  --purple-border: rgba(139, 92, 246, 0.36);
+
+  --shadow: 0 1px 2px rgba(18, 43, 34, 0.03), 0 8px 24px -10px rgba(18, 43, 34, 0.07);
+  --shadow-hover: 0 14px 30px -12px rgba(18, 43, 34, 0.13);
+  --v22-radius-lg: 24px;
+  --v22-radius-md: 16px;
+  --v22-radius-sm: 12px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0B1713;
+    --surface: #12231C;
+    --surface-alt: #172E25;
+    --surface-2: #172E25;
+    --ink: #ECF3EF;
+    --muted: #97AEA3;
+    --dark-accent: #18382C;
+    --dark-deep: #091410;
+    --dark-wave: #224E3D;
+    --brand: #3A7D5C;
+    --navy: #A3E6C5;
+    --cyan: #6EE7B7;
+    --sky: #6EE7B7;
+    --track: #1C352B;
+    --line: #234035;
+    --red: #f87171;
+    --red-soft: rgba(248, 113, 113, 0.16);
+    --red-row: rgba(248, 113, 113, 0.14);
+    --amber: #fbbf24;
+    --amber-soft: rgba(251, 191, 36, 0.18);
+    --green: #34d399;
+    --green-soft: rgba(52, 211, 153, 0.16);
+    --green-row: rgba(52, 211, 153, 0.13);
+    --green-boost: rgba(52, 211, 153, 0.24);
+    --blue: #3b82f6;
+    --blue-soft: rgba(59, 130, 246, 0.18);
+    --purple: #A78BFA;
+    --purple-ink: #DDD6FE;
+    --purple-soft: rgba(167, 139, 250, 0.18);
+    --purple-border: rgba(196, 181, 253, 0.40);
+    --shadow: 0 8px 28px rgba(0, 0, 0, 0.30);
+    --shadow-hover: 0 14px 36px rgba(0, 0, 0, 0.42);
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #0B1713;
+  --surface: #12231C;
+  --surface-alt: #172E25;
+  --surface-2: #172E25;
+  --ink: #ECF3EF;
+  --muted: #97AEA3;
+  --dark-accent: #18382C;
+  --dark-deep: #091410;
+  --dark-wave: #224E3D;
+  --brand: #3A7D5C;
+  --navy: #A3E6C5;
+  --cyan: #6EE7B7;
+  --sky: #6EE7B7;
+  --track: #1C352B;
+  --line: #234035;
+  --red: #f87171;
+  --red-soft: rgba(248, 113, 113, 0.16);
+  --red-row: rgba(248, 113, 113, 0.14);
+  --amber: #fbbf24;
+  --amber-soft: rgba(251, 191, 36, 0.18);
+  --green: #34d399;
+  --green-soft: rgba(52, 211, 153, 0.16);
+  --green-row: rgba(52, 211, 153, 0.13);
+  --green-boost: rgba(52, 211, 153, 0.24);
+  --blue: #3b82f6;
+  --blue-soft: rgba(59, 130, 246, 0.18);
+  --purple: #A78BFA;
+  --purple-ink: #DDD6FE;
+  --purple-soft: rgba(167, 139, 250, 0.18);
+  --purple-border: rgba(196, 181, 253, 0.40);
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.30);
+  --shadow-hover: 0 14px 36px rgba(0, 0, 0, 0.42);
+}
+
+/* Base & Typography */
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.wrap {
+  max-width: 1240px;
+  padding: 20px 24px 32px;
+}
+
+@media (max-width: 680px) {
+  .wrap {
+    padding: 14px 14px 24px;
+  }
+}
+
+/* Scrollbar orgânica discreta */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 32%, transparent);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--brand) 55%, transparent);
+}
+
+:focus-visible {
+  outline: 2.5px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* Staggered Entrance Micro-motion */
+@keyframes v22FadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.banner {
+  animation: v22FadeUp 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.grid,
+.phero,
+.kpi-grid,
+.resumo-grid,
+.meals-grid,
+.cards-grid {
+  animation: v22FadeUp 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .banner,
+  .grid,
+  .phero,
+  .kpi-grid,
+  .resumo-grid,
+  .meals-grid,
+  .cards-grid {
+    animation: none;
+  }
+}
+
+/* ==========================================================================
+   Top Sticky Header & Pill Tabs (V22 Style)
+   ========================================================================== */
+.top {
+  margin: -20px -24px 18px;
+  padding: 14px 24px;
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+}
+
+@media (max-width: 680px) {
+  .top {
+    margin: -14px -14px 14px;
+    padding: 12px 14px;
+  }
+}
+
+.tabs {
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
+  border-radius: 9999px;
+  padding: 5px;
+  gap: 4px;
+  box-shadow: var(--shadow);
+}
+
+.tab {
+  border-radius: 9999px;
+  padding: 8px 16px;
+  font-size: 13.5px;
+  font-weight: 600;
+  background: transparent;
+  color: var(--muted);
+  transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease;
+}
+
+.tab:hover {
+  filter: none;
+  color: var(--ink);
+  background: var(--surface-alt);
+}
+
+.tab[aria-selected="true"] {
+  background: var(--dark-accent);
+  color: #FFFFFF;
+  box-shadow: 0 6px 16px -6px rgba(18, 43, 34, 0.45);
+}
+
+.tab[aria-selected="true"]:hover {
+  background: var(--brand);
+  color: #FFFFFF;
+}
+
+.tab .cnt {
+  background: var(--track);
+  color: var(--ink);
+  margin-left: 5px;
+}
+
+.tab[aria-selected="true"] .cnt {
+  background: rgba(163, 230, 197, 0.22);
+  color: #A3E6C5;
+}
+
+.sync-btn {
+  border-radius: 9999px;
+  padding: 9px 16px;
+  border: 1px solid color-mix(in srgb, var(--line) 92%, transparent);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  transition: border-color 0.18s ease, transform 0.16s ease, box-shadow 0.18s ease;
+}
+
+.sync-btn:hover {
+  border-color: color-mix(in srgb, var(--brand) 48%, var(--line));
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-hover);
+}
+
+/* ==========================================================================
+   Hero Banner V22 (#122B22 Deep Forest + Organic Contour Waves)
+   ========================================================================== */
+.banner {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--v22-radius-lg);
+  padding: 24px 28px;
+  min-height: 152px;
+  background-color: #122B22;
+  background-image:
+    radial-gradient(circle at 86% 20%, rgba(110, 231, 183, 0.18) 0%, rgba(110, 231, 183, 0) 44%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 260' preserveAspectRatio='none'%3E%3Cpath d='M-20 220C140 140 270 250 450 165C630 80 760 175 930 75L930 280L-20 280Z' fill='%231E4637' fill-opacity='0.65'/%3E%3Cpath d='M160 280C320 170 460 220 620 120C760 35 840 75 940 35L940 280Z' fill='%232A5C43' fill-opacity='0.42'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, #122B22 0%, #193C2F 56%, #24523C 100%);
+  background-size: cover, 100% 100%, cover;
+  background-position: center;
+  color: #FFFFFF;
+  box-shadow: 0 14px 36px -14px rgba(18, 43, 34, 0.42);
+}
+
+/* Sutis nuances orgânicas da paleta V22 por módulo mantendo a base #122B22 */
+body[data-module="saude"] .banner {
+  background-image:
+    radial-gradient(circle at 86% 18%, rgba(253, 186, 116, 0.22) 0%, rgba(253, 186, 116, 0) 46%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 260' preserveAspectRatio='none'%3E%3Cpath d='M-20 220C140 140 270 250 450 165C630 80 760 175 930 75L930 280L-20 280Z' fill='%231E4637' fill-opacity='0.65'/%3E%3Cpath d='M160 280C320 170 460 220 620 120C760 35 840 75 940 35L940 280Z' fill='%232A5C43' fill-opacity='0.42'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, #122B22 0%, #193C2F 56%, #2A5C43 100%);
+}
+
+body[data-module="metas-notas"] .banner {
+  background-image:
+    radial-gradient(circle at 86% 18%, rgba(196, 181, 253, 0.24) 0%, rgba(196, 181, 253, 0) 46%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 260' preserveAspectRatio='none'%3E%3Cpath d='M-20 220C140 140 270 250 450 165C630 80 760 175 930 75L930 280L-20 280Z' fill='%231E4637' fill-opacity='0.65'/%3E%3Cpath d='M160 280C320 170 460 220 620 120C760 35 840 75 940 35L940 280Z' fill='%232A5C43' fill-opacity='0.42'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, #122B22 0%, #193C2F 56%, #2A5C43 100%);
+}
+
+.banner h1 {
+  font-size: clamp(24px, 2.6vw, 31px);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: #FFFFFF;
+}
+
+.banner p {
+  font-size: 14.5px;
+  color: rgba(255, 255, 255, 0.82);
+  opacity: 1;
+}
+
+.fer-btn,
+.summary-pill {
+  border-radius: 9999px;
+  padding: 8px 15px;
+  border: 1px solid rgba(163, 230, 197, 0.30);
+  background: rgba(15, 36, 29, 0.45);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+.fer-btn:hover {
+  background: rgba(163, 230, 197, 0.22);
+  border-color: rgba(163, 230, 197, 0.55);
+}
+
+.mpb,
+.month-nav,
+.date-nav {
+  border-radius: 9999px;
+  border: 1px solid rgba(163, 230, 197, 0.28);
+  background: rgba(15, 36, 29, 0.42);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  padding: 6px 12px;
+}
+
+.mpb {
+  padding: 9px 15px;
+}
+
+.month-nav .date-btn,
+.date-nav .date-btn {
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.month-nav .date-btn:hover,
+.date-nav .date-btn:hover {
+  background: rgba(163, 230, 197, 0.28);
+}
+
+.mpl {
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  box-shadow: 0 18px 42px rgba(15, 36, 29, 0.24);
+  padding: 8px;
+}
+
+.mpl li {
+  border-radius: 12px;
+}
+
+.mpl li[aria-selected="true"] {
+  background: var(--dark-accent);
+  color: #FFFFFF;
+}
+
+/* ==========================================================================
+   Bento Cards & Panels (rounded-3xl, elevated organic shadows, hover lift)
+   ========================================================================== */
+.grid,
+.phero,
+.kpi-grid,
+.resumo-grid,
+.meals-grid,
+.cards-grid {
+  gap: 18px;
+  margin-top: 18px;
+}
+
+.card,
+.cx-card,
+.mp-card,
+.meal-card,
+.vault-sidebar,
+.note-editor-card,
+.graph-workspace,
+body:not([data-module="financeiro"]) .panel {
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: var(--v22-radius-lg);
+  padding: 20px 22px;
+  box-shadow: var(--shadow);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+.table-card {
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: var(--v22-radius-lg);
+  padding: 0;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+
+.goal-card {
+  background: var(--surface-alt);
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  border-radius: 18px;
+  padding: 16px;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.card:hover,
+.meal-card:hover,
+.goal-card:hover,
+.cx-card:hover,
+.mp-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-hover);
+  border-color: color-mix(in srgb, var(--brand) 24%, var(--line));
+}
+
+body:not([data-module="financeiro"]) .panel {
+  margin-top: 18px;
+}
+
+body[data-module="financeiro"] .panel {
+  margin-top: 18px;
+}
+
+body[data-module="financeiro"] .kpi {
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: var(--v22-radius-lg);
+  padding: 18px 20px;
+  box-shadow: var(--shadow);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease;
+}
+
+body[data-module="financeiro"] .kpi:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-hover);
+}
+
+.card h2,
+.panel h2,
+.panel-head h2,
+.meal-head h3 {
+  font-size: 17.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+/* KPI Typography (V22 bold tabular hierarchy) */
+.kpi b,
+.phero .kpi.prem b,
+.phero .kpi.rv b,
+body[data-module="financeiro"] .kpi .k-val {
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.kpi.main {
+  border-left-color: var(--dark-accent);
+}
+
+.kpi {
+  border-left-color: var(--brand);
+}
+
+.phero .kpi.rv {
+  border-left-color: var(--mint-bright);
+}
+
+/* Nested Subtle Cards (#F8FAF9) */
+.mitem,
+.macro-box,
+.sac-box,
+.mon-box,
+.sim-eff-box,
+.insp-item,
+.diet-import-box,
+.portion-box,
+.sidebar-block,
+.links-panel,
+.sim-box {
+  background: var(--surface-alt);
+  border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
+  border-radius: var(--v22-radius-md);
+}
+
+.mitem {
+  padding: 12px 14px;
+  border-left: 4px solid var(--brand);
+}
+
+.mitem.m1 {
+  border-left-color: var(--dark-accent);
+}
+
+/* Progress Bars & Minimalist Charts */
+.bar {
+  height: 10px;
+  border-radius: 9999px;
+  background: var(--track);
+}
+
+.bar i,
+.bar > i {
+  border-radius: 9999px;
+  background: linear-gradient(90deg, var(--dark-accent), var(--brand));
+}
+
+/* Preserva diferenciação semântica de macros e metas com paleta V22 */
+.bar > i.c-blue { background: var(--blue); }
+.bar > i.c-amber { background: var(--amber); }
+.bar > i.c-purple { background: var(--purple); }
+.bar > i.c-sky { background: var(--brand); }
+.bar > i.c-green { background: var(--green); }
+.bar > i.c-red { background: var(--red); }
+
+.wbar {
+  border-radius: 10px 10px 6px 6px;
+}
+
+.vault-modes {
+  border-radius: 9999px;
+  padding: 4px;
+  box-shadow: var(--shadow);
+}
+
+.mode-btn {
+  border-radius: 9999px;
+  padding: 6px 13px;
+}
+
+/* Chips, Pills & Badges */
+.tag,
+.chip,
+.tag-pill,
+.link-chip,
+.sim-badge {
+  border-radius: 9999px;
+  font-weight: 600;
+}
+
+.chip {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  padding: 7px 14px;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.chip:hover {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--brand) 38%, var(--line));
+}
+
+.chip.active {
+  background: var(--dark-accent);
+  border-color: var(--dark-accent);
+  color: #FFFFFF;
+}
+
+/* Cores semânticas distintas para Mínima (âmbar), Alvo (verde) e Superação (azul) */
+.tag.red {
+  background: var(--red);
+  color: #FFFFFF;
+}
+
+.tag.amber {
+  background: var(--amber);
+  color: #1B2430;
+}
+
+.tag.green {
+  background: var(--green);
+  color: #FFFFFF;
+}
+
+.tag.blue {
+  background: var(--blue);
+  color: #FFFFFF;
+}
+
+.tag.purple {
+  background: var(--purple);
+  color: #FFFFFF;
+}
+
+.sim-eb {
+  border-radius: 14px;
+}
+
+.sim-eff-box.st-min {
+  border-color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 12%, var(--surface-alt));
+}
+
+.sim-eff-box.st-alvo {
+  border-color: var(--green);
+  background: color-mix(in srgb, var(--green) 12%, var(--surface-alt));
+}
+
+.sim-eff-box.st-sup {
+  border-color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 12%, var(--surface-alt));
+}
+
+/* Destaque distinto V22 nos blocos de Meta Mínima (âmbar), Alvo (verde) e Superação (azul) */
+.metas div {
+  background: var(--surface-alt);
+  border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
+  border-left: 4px solid var(--brand);
+  border-radius: var(--v22-radius-md);
+  padding: 12px 14px;
+}
+
+.metas div:has(#mValMin) {
+  border-left-color: var(--amber);
+}
+.metas div:has(#mValMin) b {
+  color: var(--amber);
+}
+
+.metas div:has(#mValAlvo) {
+  border-left-color: var(--green);
+}
+.metas div:has(#mValAlvo) b {
+  color: var(--green);
+}
+
+.metas div:has(#mValSup) {
+  border-left-color: var(--blue);
+}
+.metas div:has(#mValSup) b {
+  color: var(--blue);
+}
+
+#prev .card.agc:has(.tag.amber) {
+  border-top: 3px solid var(--amber);
+}
+
+#prev .card.agc:has(.tag.green) {
+  border-top: 3px solid var(--green);
+}
+
+#prev .card.agc:has(.tag.blue) {
+  border-top: 3px solid var(--blue);
+}
+
+/* Buttons */
+.btn,
+.btn-brand,
+.btn-green,
+.btn-red,
+.btn-edit,
+.btn-subtle {
+  border-radius: 9999px;
+  font-weight: 600;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.15s ease, box-shadow 0.18s ease;
+}
+
+.btn:hover,
+.btn-brand:hover,
+.btn-green:hover {
+  transform: translateY(-1px);
+  filter: none;
+}
+
+.btn.primary,
+.btn-brand {
+  background: var(--dark-accent);
+  border-color: transparent;
+  color: #FFFFFF;
+  box-shadow: 0 6px 16px -6px rgba(18, 43, 34, 0.35);
+}
+
+.btn.primary:hover,
+.btn-brand:hover {
+  background: var(--brand);
+  color: #FFFFFF;
+}
+
+.sb {
+  border-radius: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--line);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.sb:hover {
+  background: var(--track);
+  border-color: color-mix(in srgb, var(--brand) 40%, var(--line));
+}
+
+/* Inputs & Selects */
+input[type="text"],
+input[type="number"],
+input[type="date"],
+input[type="search"],
+input[type="email"],
+input[type="url"],
+select,
+textarea,
+.fld input,
+.fld select,
+.fg input,
+.fg select,
+td input {
+  border-radius: var(--v22-radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface-alt);
+  color: var(--ink);
+  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--brand);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px rgba(163, 230, 197, 0.35);
+  outline: none;
+}
+
+/* Tables */
+table th {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  padding: 10px;
+}
+
+table td {
+  padding: 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 68%, transparent);
+}
+
+tbody tr:hover td {
+  background: color-mix(in srgb, var(--surface-alt) 85%, transparent);
+}
+
+#pTb tr.hoje,
+#pSem tr.hoje,
+.ftb tr.ativo {
+  background: color-mix(in srgb, var(--mint) 26%, transparent);
+}
+
+/* Modals (V22 Glassmorphic Backdrop + rounded-3xl) */
+.ov,
+.modal-backdrop {
+  background: rgba(15, 36, 29, 0.56);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.dlg,
+.modal {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--v22-radius-lg);
+  padding: 24px;
+  box-shadow: 0 24px 60px rgba(15, 36, 29, 0.28);
+}
+
+/* Metas & Notas Active States */
+.folder-btn.active,
+.note-item.active,
+.mode-btn[aria-selected="true"] {
+  background: var(--dark-accent);
+  border-color: var(--dark-accent);
+  color: #FFFFFF;
+}
+
+.folder-btn.active small,
+.note-item.active small {
+  color: rgba(163, 230, 197, 0.85);
+}
+
+/* Mobile Compact Sync Override Preservation */
+@media (max-width: 640px) {
+  .sync-btn {
+    box-shadow: none;
+  }
+  .tabs {
+    padding: 4px;
+  }
+  .tab {
+    padding: 7px 11px;
+    font-size: 12.5px;
+  }
+}

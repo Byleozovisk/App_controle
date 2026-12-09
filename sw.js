@@ -1,4 +1,4 @@
-const CACHE_NAME = "controle-vida-v14";
+const CACHE_NAME = "controle-vida-v21";
 const APP_ASSETS = [
   "./",
   "./index.html",
@@ -6,6 +6,7 @@ const APP_ASSETS = [
   "./app.js",
   "./manifest.json",
   "./shared/tokens.css",
+  "./shared/v22-module.css",
   "./shared/theme.js",
   "./shared/backup.js",
   "./shared/icon.svg",
@@ -45,7 +46,7 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    caches.match(event.request).then((cached) => {
+    caches.match(event.request, { ignoreSearch: true }).then((cached) => {
       const fetchPromise = fetch(event.request)
         .then((res) => {
           if (res && res.status === 200) {
