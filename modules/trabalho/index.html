@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Controle v11.8</title>
+<meta name="theme-color" content="#0a7bd1">
+<link rel="manifest" href="../../manifest.json">
+<link rel="icon" type="image/png" href="../../shared/icon-192.png">
+<link rel="apple-touch-icon" href="../../shared/icon-512.png">
+<script src="../../shared/theme.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" crossorigin="anonymous" defer></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <button type="button" class="sync-btn" id="btnSync" title="Sincronizar dados com Google Sheets">
+      <span class="sdot" id="syncDot"></span>
+      <span id="syncLbl">Conectar Sheets</span>
+    </button>
+  </div>
+
+  <header class="banner">
+    <div class="banner-title"><h1 id="bh1">Controle</h1></div>
+    <button type="button" class="fer-btn" id="btnFerias" role="switch" aria-checked="false" title="Ativar ou desativar Modo Férias neste mês" hidden>
+      <span id="ferLbl">🏖️ Férias</span>
+      <span class="fer-sw" aria-hidden="true"></span>
+    </button>
+    <p id="bsub"></p>
+    <div class="banner-ctrls" id="selMes" hidden>
+      <div class="sel">
+        <label id="mesL">Mês de referência</label>
+        <div class="mp">
+          <input type="hidden" id="mes">
+          <button type="button" class="mpb" id="mpb" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="mesL mpb">
+            <span id="mpt"></span>
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <ul class="mpl" id="mpl" role="listbox" aria-labelledby="mesL" hidden></ul>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Prêmio -->
+  <main id="v-pre" hidden>
+    <div class="ferias-note" id="ferNotePre" hidden>
+      <b>🏖️ Modo Férias ativo neste mês (30 dias):</b> as metas de prêmio e a apuração de RV estão congeladas durante o período de descanso.
+    </div>
+
+    <div class="phero" id="pHero"></div>
+
+    <section class="panel">
+      <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;margin-bottom:10px">
+        <h2 style="margin:0">Acompanhamento de Metas</h2>
+        <button type="button" class="btn-subtle" id="btnEditMetaMensal" title="Editar meta mensal" aria-label="Editar meta mensal">⚙ Editar</button>
+      </div>
+      <div class="mgrid" id="pMetas"></div>
+      <div class="sub" id="pInfo" style="margin-top:10px"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Lançamento diário</h2>
+      <div class="scroll"><table id="pTb"></table></div>
+    </section>
+
+    <section class="panel">
+      <h2>Apuração de Remuneração Variável (Aditivo Porto)</h2>
+      <div class="grid" style="margin-top:0">
+        <section class="card agc">
+          <h2>1) Renovação Bruta <span class="sub" style="font-weight:400">(Peso 30% a 70%)</span></h2>
+          <div class="pv" style="border:0;margin:0;padding:0">Prêmio realizado: <b id="rvPre"></b></div>
+          <div class="pv">Faixa atingida: <b id="rvFaixa"></b></div>
+          <div class="pv">
+            Renovação Bruta (Eficiência): <b id="rvRenovVal"></b>
+            <div id="rvRenovSrc" class="sub" style="margin-top:2px"></div>
+          </div>
+          <span class="tag" id="rvEfT" style="margin:10px 0"></span>
+          <div class="pv">Alíquota da faixa: <b id="rvP1"></b><br>Valor neste pilar: <b id="rvC1"></b></div>
+        </section>
+
+        <section class="card agc">
+          <h2>2) SAC <span class="sub" style="font-weight:400">(Peso 15%)</span></h2>
+          <label class="sac-box" for="rvZero">
+            <input type="checkbox" id="rvZero">
+            <span class="sac-txt">
+              <b>Zero SAC no mês</b>
+              <small>Nenhum chamado SAC registrado</small>
+            </span>
+            <span class="sac-sw" aria-hidden="true"></span>
+          </label>
+          <span class="tag" id="rvSacT" style="margin:0 0 10px"></span>
+          <div class="pv">Alíquota da faixa (SAC): <b id="rvP2"></b><br>Valor neste pilar: <b id="rvC2"></b></div>
+        </section>
+
+        <section class="card agc">
+          <h2>3) Monitoria <span class="sub" style="font-weight:400">(Peso 15%)</span></h2>
+          <label class="mon-box" id="rvMonBox" for="rvNota">
+            <span class="sac-txt">
+              <b>Nota de Monitoria</b>
+              <small>Critério: acima de 85%</small>
+            </span>
+            <span class="mon-inw">
+              <input id="rvNota" type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="0,0" aria-label="Nota de Monitoria (%)">
+              <span>%</span>
+            </span>
+          </label>
+          <span class="tag" id="rvNotaT" style="margin:0 0 10px"></span>
+          <div class="pv">Alíquota da faixa (Monitoria): <b id="rvP3"></b><br>Valor neste pilar: <b id="rvC3"></b></div>
+        </section>
+      </div>
+      <p class="foot">Apuração conforme Cláusula 6ª do Aditivo: indicadores apurados individualmente sobre o prêmio na faixa atingida e somados, sem teto de recebimento. Os lançamentos ficam salvos localmente e sincronizados na nuvem quando conectado ao Google Sheets.</p>
+    </section>
+
+    <section class="panel">
+      <details id="detFaixas">
+        <summary>Tabela de faixas e percentuais do Aditivo (Cláusula 6.3)</summary>
+        <div class="scroll" style="margin-top:12px"><table class="ftb" id="tbFaixas"></table></div>
+      </details>
+    </section>
+  </main>
+
+  <!-- Leads & Eficiência -->
+  <main id="v-led" hidden>
+    <div class="ferias-note" id="ferNoteLed" hidden>
+      <b>🏖️ Modo Férias ativo neste mês (30 dias):</b> as metas de eficiência estão congeladas e o mês fica registrado como férias no histórico.
+    </div>
+
+    <section class="panel">
+      <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;margin-bottom:10px">
+        <h2 style="margin:0">Metas</h2>
+        <button type="button" class="btn-subtle" id="btnEditMetas" title="Editar porcentagens das metas" aria-label="Editar porcentagens das metas">⚙ Editar</button>
+      </div>
+      <div class="metas">
+        <div><b id="mValMin">82%</b><span>Meta mínima</span></div>
+        <div><b id="mValAlvo">84%</b><span>Meta alvo</span></div>
+        <div><b id="mValSup">87%</b><span>Meta superação</span></div>
+      </div>
+    </section>
+
+    <div class="grid" id="gridLed" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));align-items:start">
+      <section class="card"><h2>Eficiência | Leads de Renovação</h2><div class="gauge"><canvas id="g0"></canvas><div class="val" id="v0"></div></div><span class="tag" id="t0"></span></section>
+      <section class="panel" style="margin:0"><h2>Carteira de Leads (Fases 1 a 6 + Perdidos)</h2><div class="scroll"><table id="tb0"></table></div></section>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px"><button class="btn" id="limpar">Limpar este mês</button></div>
+
+    <section class="panel"><h2>Estatísticas &amp; Previsão de Metas</h2><div id="prev"></div></section>
+
+    <section class="panel">
+      <h2>Histórico mensal</h2>
+      <div class="scroll"><table id="hist"></table></div>
+    </section>
+    <p class="foot">Eficiência = (Fase 6 ÷ Total de leads) × 100, onde o total soma as Fases 1 a 6 e os Perdidos. Na eficiência a Fase 5 não é venda; só nas previsões de metas ela conta como venda. Os dados ficam salvos localmente e sincronizados na nuvem quando conectado ao Google Sheets.</p>
+  </main>
+
+  <!-- Simulação -->
+  <main id="v-sim" hidden>
+    <div class="ferias-note" id="ferNoteSim" hidden>
+      <b>🏖️ Modo Férias ativo neste mês (30 dias):</b> você pode simular cenários livremente abaixo sem alterar os registros congelados do mês.
+    </div>
+
+    <section class="panel" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <h2 style="margin:0">Simulador Isolado de RV &amp; Eficiência</h2>
+          <span class="sim-badge">Ambiente de Teste</span>
+        </div>
+        <div class="sub">Altere valores à vontade: nada aqui modifica seus dados reais nem envia para o Google Sheets.</div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn" id="simLoadCur">📥 Puxar mês selecionado</button>
+        <button type="button" class="btn" id="simReset">Zerar simulação</button>
+      </div>
+    </section>
+
+    <div class="phero" id="simHero" style="grid-template-columns:1fr"></div>
+
+    <section class="panel">
+      <h2>Parâmetros de Prêmio, Eficiência &amp; Qualidade</h2>
+      <div class="fld">
+        <label for="simPrem">Prêmio emitido simulado (R$)</label>
+        <input id="simPrem" inputmode="numeric" placeholder="R$ 0,00" autocomplete="off">
+      </div>
+      <div class="sim-eff-box" id="simEffBox" role="group" aria-label="Meta de Renovação Bruta simulada">
+        <div class="sac-txt">
+          <b>Meta de Renovação Bruta (Eficiência)</b>
+          <small>Selecione a faixa de eficiência que deseja simular</small>
+        </div>
+        <div class="sim-eff-btns" id="simEffBtns">
+          <button type="button" class="sim-eb" data-m="min" aria-pressed="false"><span>Mínima</span><small id="simPctMin">≥ 82%</small></button>
+          <button type="button" class="sim-eb" data-m="alvo" aria-pressed="false"><span>Alvo</span><small id="simPctAlvo">≥ 84%</small></button>
+          <button type="button" class="sim-eb" data-m="sup" aria-pressed="false"><span>Superação</span><small id="simPctSup">≥ 87%</small></button>
+        </div>
+      </div>
+      <label class="sac-box" for="simZero">
+        <input type="checkbox" id="simZero">
+        <span class="sac-txt">
+          <b>Zero SAC no mês</b>
+          <small>Nenhum chamado SAC registrado</small>
+        </span>
+        <span class="sac-sw" aria-hidden="true"></span>
+      </label>
+      <label class="mon-box" id="simMonBox" for="simNota">
+        <span class="sac-txt">
+          <b>Nota de Monitoria</b>
+          <small>Critério: acima de 85%</small>
+        </span>
+        <span class="mon-inw">
+          <input id="simNota" type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="0,0" aria-label="Nota de Monitoria simulada (%)">
+          <span>%</span>
+        </span>
+      </label>
+      <div class="pv" id="simFaixaInfo"></div>
+    </section>
+  </main>
+
+  <!-- Agendamentos -->
+  <main id="v-age" hidden>
+    <section class="panel" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+      <div><h2 style="margin:0">Agendamentos de Retorno</h2><div class="sub" id="agSub"></div></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn" id="btnNotif" hidden>🔔 Ativar notificações</button>
+        <button class="btn primary" id="btnNovo">+ Novo Agendamento</button>
+      </div>
+    </section>
+    <div class="grid" id="agGrid"></div>
+    <section class="panel">
+      <details id="agDone"><summary>Retornos concluídos (<span id="doneN">0</span>)</summary>
+        <div id="doneList" style="margin-top:8px"></div>
+        <div class="acts"><button class="btn" id="limparDone">Limpar concluídos</button></div>
+      </details>
+    </section>
+  </main>
+
+</div>
+
+<div class="ov" id="mdNovo" hidden role="dialog" aria-modal="true" aria-labelledby="mdNovoT">
+  <form class="dlg" id="fNovo">
+    <h2 id="mdNovoT">Novo Agendamento</h2>
+    <div class="fld"><label for="fNome">Nome do cliente</label><input id="fNome" required maxlength="80" autocomplete="off"></div>
+    <div class="fld"><label for="fFase">Fase do funil</label><select id="fFase"></select></div>
+    <div class="fld"><label for="fDt">Data e horário de retorno</label><input type="datetime-local" id="fDt" required></div>
+    <div class="acts" style="justify-content:flex-end"><button type="button" class="btn" id="fCancel">Cancelar</button><button type="submit" class="btn primary">Salvar Agendamento</button></div>
+  </form>
+</div>
+<div class="ov" id="mdMetas" hidden role="dialog" aria-modal="true" aria-labelledby="mdMetasT">
+  <form class="dlg" id="fMetas">
+    <h2 id="mdMetasT">Editar Metas</h2>
+    <div class="sub" id="mMesLbl" style="margin:-8px 0 12px"></div>
+    <div class="fld"><label for="mInMin">Meta mínima (%)</label><input type="number" id="mInMin" min="1" max="99.9" step="0.1" inputmode="decimal" required></div>
+    <div class="fld"><label for="mInAlvo">Meta alvo (%)</label><input type="number" id="mInAlvo" min="1" max="99.9" step="0.1" inputmode="decimal" required></div>
+    <div class="fld"><label for="mInSup">Meta superação (%)</label><input type="number" id="mInSup" min="1" max="99.9" step="0.1" inputmode="decimal" required></div>
+    <div class="warn" id="mWarn"></div>
+    <div class="acts" style="justify-content:flex-end"><button type="button" class="btn" id="mCancel">Cancelar</button><button type="submit" class="btn primary">Salvar Metas</button></div>
+  </form>
+</div>
+<div class="ov" id="mdMetaMensal" hidden role="dialog" aria-modal="true" aria-labelledby="mdMetaMensalT">
+  <form class="dlg" id="fMetaMensal">
+    <h2 id="mdMetaMensalT">Editar Meta Mensal</h2>
+    <div class="sub" id="pmMesLbl" style="margin:-8px 0 12px"></div>
+    <div class="fld"><label for="pMeta">Meta mensal de prêmio (R$)</label><input id="pMeta" inputmode="numeric" autocomplete="off" required></div>
+    <div class="warn" id="pmWarn"></div>
+    <div class="acts" style="justify-content:flex-end"><button type="button" class="btn" id="pmCancel">Cancelar</button><button type="submit" class="btn primary">Salvar Meta</button></div>
+  </form>
+</div>
+<div class="ov" id="mdAlerta" hidden role="alertdialog" aria-modal="true" aria-labelledby="alTitulo">
+  <div class="dlg">
+    <div class="bell" id="alBell" aria-hidden="true">🔔</div>
+    <h2 id="alTitulo">Hora do retorno!</h2>
+    <div class="alNome" id="alNome"></div>
+    <span class="tag" id="alFase"></span>
+    <div class="sub" id="alHora"></div>
+    <div class="acts" id="alActs">
+      <button class="btn" id="alAdiar">Adiar em 10 min</button>
+      <button class="btn primary" id="alOk">Retorno concluído</button>
+      <button class="btn" id="alResch">Reagendar</button>
+    </div>
+    <div id="alReBox" hidden style="margin-top:14px;text-align:left">
+      <div class="fld"><label for="alDt">Novo horário de retorno</label><input type="datetime-local" id="alDt"></div>
+      <div class="acts" style="justify-content:flex-end"><button class="btn" id="alVolta">Voltar</button><button class="btn primary" id="alConf">Confirmar</button></div>
+    </div>
+  </div>
+</div>
+
+<div class="ov" id="mdSync" hidden role="dialog" aria-modal="true" aria-labelledby="mdSyncT">
+  <form class="dlg" id="fSync" style="max-width:480px">
+    <h2 id="mdSyncT">Sincronização (Google Sheets)</h2>
+    <div class="sub" style="margin:-8px 0 12px">Conecte uma planilha Google para sincronizar celular e PC automaticamente.</div>
+    <div class="sy-stat" id="syStat">Nenhuma planilha conectada neste aparelho.</div>
+    <div class="fld">
+      <label for="syUrl">URL do Web App (Apps Script)</label>
+      <input type="url" id="syUrl" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off">
+    </div>
+    <div class="fld">
+      <label for="syToken">Token de segurança (mesmo do Code.gs)</label>
+      <div style="display:flex;gap:8px;align-items:center">
+        <input type="password" id="syToken" placeholder="Mínimo 8 caracteres" autocomplete="new-password" style="flex:1">
+        <button type="button" class="btn" id="syToggleTk" title="Mostrar ou ocultar token" aria-label="Mostrar ou ocultar token">👁️</button>
+        <button type="button" class="btn" id="syGenTk" title="Gerar token aleatório seguro">🔑 Gerar</button>
+      </div>
+    </div>
+    <div class="acts" style="justify-content:flex-end">
+      <button type="button" class="btn" id="syCancel">Fechar</button>
+      <button type="submit" class="btn primary">Salvar e Sincronizar</button>
+    </div>
+    <details style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px">
+      <summary style="font-size:14px">Passo a passo &amp; opções avançadas</summary>
+      <ol class="sy-steps">
+        <li>Crie uma planilha no <b>Google Sheets</b> e abra <b>Extensões &gt; Apps Script</b>.</li>
+        <li>Cole o código do backend (botão abaixo) e salve.</li>
+        <li>Clique em <b>Implantar &gt; Nova implantação &gt; App da Web</b> (Executar como: <b>Eu</b> | Acesso: <b>Qualquer pessoa</b>).</li>
+        <li>Cole a URL <code>/exec</code> acima e clique em <b>Salvar e Sincronizar</b>.</li>
+      </ol>
+      <div class="acts">
+        <button type="button" class="btn" id="syCopyCode">📋 Copiar código Apps Script</button>
+        <button type="button" class="btn" id="syPush">↑ Enviar local → Sheets</button>
+        <button type="button" class="btn" id="syPull">↓ Baixar Sheets → Aparelho</button>
+        <button type="button" class="btn danger" id="syOff">Desconectar</button>
+      </div>
+    </details>
+  </form>
+</div>
+
+<script src="script.js"></script>
+</body>
+</html>

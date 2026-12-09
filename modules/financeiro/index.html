@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Financeiro — Previsão Fácil</title>
+<meta name="theme-color" content="#0a7bd1">
+<link rel="manifest" href="../../manifest.json">
+<link rel="icon" type="image/png" href="../../shared/icon-192.png">
+<link rel="apple-touch-icon" href="../../shared/icon-512.png">
+<script src="../../shared/theme.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" crossorigin="anonymous" defer></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <!-- TOP NAVIGATION (DESIGN CONTROLE v11.8) -->
+  <div class="top">
+    <div class="tabs" role="tablist" aria-label="Abas do Financeiro">
+      <button class="tab" role="tab" aria-selected="true" data-tab="dia">Previsão Dia a Dia</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="resumo">Resumo &amp; Mês a Mês</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="economias">Economias</button>
+    </div>
+    <button type="button" class="sync-btn" id="btnSync" title="Sincronizar dados com Google Sheets">
+      <span class="sdot" id="syncDot"></span>
+      <span id="syncLbl">Conectar Sheets</span>
+    </button>
+  </div>
+
+  <!-- BANNER HERO (DESIGN CONTROLE v11.8) -->
+  <header class="banner">
+    <div class="banner-title">
+      <h1 id="finTitle">Previsão Dia a Dia</h1>
+    </div>
+    <p id="finSub">Visibilidade do saldo futuro dia a dia com controle de entradas, saídas e diários.</p>
+    <button type="button" class="fer-btn" id="btnBannerSim" title="Lançar ou simular impacto financeiro">
+      + Lançar / Simular
+    </button>
+    <div class="banner-ctrls">
+      <div class="sel">
+        <label>Mês de referência</label>
+        <div class="month-nav">
+          <button type="button" class="date-btn" id="btnPrevMonth" aria-label="Mês anterior">&lsaquo;</button>
+          <span class="month-label" id="lblCurrentMonth">nov/26</span>
+          <button type="button" class="date-btn" id="btnNextMonth" aria-label="Próximo mês">&rsaquo;</button>
+          <button type="button" class="date-btn today" id="btnGoToday">Hoje</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ABA 1: PREVISÃO DIA A DIA -->
+  <section class="panel active" id="panel-dia">
+    <div class="kpi-grid" id="kpiDia"></div>
+
+    <div class="filter-bar">
+      <div class="chips" id="filterChips">
+        <button class="chip active" data-filter="todos">Todos</button>
+        <button class="chip" data-filter="entrada"><span class="dot dot-entrada"></span>Entradas</button>
+        <button class="chip" data-filter="saida"><span class="dot dot-saida"></span>Saídas</button>
+        <button class="chip" data-filter="economia"><span class="dot dot-economia"></span>Economias</button>
+        <button class="chip" data-filter="diario"><span class="dot dot-diario"></span>Diários</button>
+      </div>
+      <span class="hint-txt">Toque em qualquer dia para inspecionar ou lançar</span>
+    </div>
+
+    <div class="split-day">
+      <div class="table-card">
+        <div class="table-wrap">
+          <table class="day-table">
+            <colgroup>
+              <col class="c-dia">
+              <col class="c-lanc">
+              <col class="c-var">
+              <col class="c-sal">
+            </colgroup>
+            <thead>
+              <tr>
+                <th>Dia</th>
+                <th>Lançamentos do Dia</th>
+                <th class="num">Variação</th>
+                <th class="num">Saldo Previsto</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyDias"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- INSPETOR FIXO NO PC -->
+      <aside class="desktop-side">
+        <div class="card" id="desktopInspectorCard"></div>
+        <div class="card" id="desktopCaixinhasMini"></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ABA 2: RESUMO & MÊS A MÊS -->
+  <section class="panel" id="panel-resumo">
+    <div class="resumo-grid" id="resumoKpis"></div>
+
+    <div class="card" style="margin-bottom:14px">
+      <h2>
+        <span>Projeção de Saldo — Próximos 12 Meses</span>
+        <span class="hint-txt">Transporte automático de saldo</span>
+      </h2>
+      <div class="chart-box">
+        <canvas id="chart12m"></canvas>
+      </div>
+    </div>
+
+    <div class="card" style="padding:0;overflow:hidden">
+      <div style="padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center">
+        <strong style="font-size:15px">Visão Comparativa Mês a Mês</strong>
+        <span class="hint-txt">Clique no mês para abrir</span>
+      </div>
+      <div class="table-wrap">
+        <table class="m-table">
+          <thead>
+            <tr>
+              <th>Mês</th>
+              <th>Saldo Inicial</th>
+              <th>Entradas</th>
+              <th>Saídas</th>
+              <th>Economias</th>
+              <th>Saldo Final</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyMeses"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ABA 3: ECONOMIAS -->
+  <section class="panel" id="panel-economias">
+    <div class="kpi-grid" id="kpiEconomias"></div>
+
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px">
+      <strong style="font-size:16px">Suas Caixinhas &amp; Reservas</strong>
+      <button class="btn btn-brand" id="btnNewCaixinha">+ Nova Caixinha</button>
+    </div>
+
+    <div class="caixinha-grid" id="caixinhaGrid"></div>
+
+    <div class="card" style="margin-top:14px">
+      <h2>
+        <span>Lançamentos Recorrentes &amp; Parcelados Ativos</span>
+        <span class="hint-txt" id="countRecRules">0 regras</span>
+      </h2>
+      <div id="recRulesList" class="insp-list"></div>
+    </div>
+  </section>
+</div>
+
+<!-- MODAL: NOVO LANÇAMENTO & SIMULADOR DE IMPACTO -->
+<div class="modal-backdrop" id="modalLaunch">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="modalLaunchTitle">Novo Lançamento &amp; Simulador</h3>
+      <button class="close-x" data-close="modalLaunch">&times;</button>
+    </div>
+
+    <div class="pilar-grid" id="pilarSelector">
+      <button type="button" class="pilar-btn" data-p="entrada" data-active="false">+ Entrada</button>
+      <button type="button" class="pilar-btn" data-p="saida" data-active="true">- Saída</button>
+      <button type="button" class="pilar-btn" data-p="economia" data-active="false">Economia</button>
+      <button type="button" class="pilar-btn" data-p="diario" data-active="false">Diário</button>
+    </div>
+
+    <div class="fg">
+      <label>Descrição</label>
+      <input type="text" id="fDesc" placeholder="Ex: Salário, Aluguel, Notebook, Reserva...">
+    </div>
+
+    <div class="row-2">
+      <div class="fg">
+        <label>Valor (R$)</label>
+        <input type="text" id="fVal" inputmode="numeric" placeholder="R$ 0,00">
+      </div>
+      <div class="fg">
+        <label>Data Inicial</label>
+        <input type="date" id="fDate">
+      </div>
+    </div>
+
+    <div class="row-2" id="rowRecurrence">
+      <div class="fg">
+        <label>Frequência</label>
+        <select id="fFreq">
+          <option value="once">Único (somente neste dia)</option>
+          <option value="monthly">Mensal Fixo (todo mês)</option>
+          <option value="installments">Parcelado (Nx meses)</option>
+        </select>
+      </div>
+      <div class="fg" id="fgInstallments" style="display:none">
+        <label>Nº de Parcelas</label>
+        <input type="number" id="fInstallments" min="2" max="60" value="6">
+      </div>
+    </div>
+
+    <div class="fg" id="fgCaixinhaLink" style="display:none">
+      <label>Vincular à Caixinha (opcional)</label>
+      <select id="fCaixinhaId"></select>
+    </div>
+
+    <!-- SIMULADOR DE IMPACTO REAL -->
+    <div class="sim-box">
+      <div class="sim-title">Simulador de Impacto Real</div>
+      <div class="sim-grid">
+        <div class="sim-metric">
+          <span>Fim deste mês (Atual &rarr; Novo)</span>
+          <strong id="simEndMonth">R$ 0,00 &rarr; R$ 0,00</strong>
+        </div>
+        <div class="sim-metric">
+          <span>Projetado em 3 meses</span>
+          <strong id="sim3Months">R$ 0,00</strong>
+        </div>
+      </div>
+      <div class="sim-alert ok" id="simAlertBox">
+        Digite um valor para visualizar o impacto antes de confirmar.
+      </div>
+    </div>
+
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button type="button" class="btn" style="flex:1" data-close="modalLaunch">Cancelar</button>
+      <button type="button" class="btn btn-brand" style="flex:2" id="btnConfirmLaunch">Confirmar Lançamento</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: DETALHES DO DIA (MOBILE E AÇÃO RÁPIDA) -->
+<div class="modal-backdrop" id="modalDay">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="modalDayTitle">Dia</h3>
+      <button class="close-x" data-close="modalDay">&times;</button>
+    </div>
+    <div id="modalDayBody"></div>
+  </div>
+</div>
+
+<!-- MODAL: CAIXINHA (NOVA / MOVIMENTAR) -->
+<div class="modal-backdrop" id="modalCaixinha">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="modalCxTitle">Caixinha</h3>
+      <button class="close-x" data-close="modalCaixinha">&times;</button>
+    </div>
+    <div id="modalCxBody"></div>
+  </div>
+</div>
+
+<!-- POPOVER: SELETOR DE MÊS/ANO -->
+<div class="mp-pop" id="mpPop">
+  <div class="mp-card">
+    <div class="mp-yr">
+      <button type="button" class="btn btn-sm" id="mpPrevYr">&lsaquo;</button>
+      <span id="mpYearLbl">2026</span>
+      <button type="button" class="btn btn-sm" id="mpNextYr">&rsaquo;</button>
+    </div>
+    <div class="mp-months" id="mpMonthsGrid"></div>
+  </div>
+</div>
+
+<!-- MODAL: SINCRONIZAÇÃO GOOGLE SHEETS -->
+<div class="ov" id="mdSync" hidden role="dialog" aria-modal="true" aria-labelledby="mdSyncT">
+  <form class="dlg" id="fSync" style="max-width:480px">
+    <h2 id="mdSyncT">Sincronização (Google Sheets)</h2>
+    <div class="sub" style="margin:-8px 0 12px">Conecte a planilha do Financeiro para sincronizar celular e PC automaticamente.</div>
+    <div class="sy-stat" id="syStat">Nenhuma planilha conectada neste aparelho.</div>
+    <div class="fld">
+      <label for="syUrl">URL do Web App (Apps Script)</label>
+      <input type="url" id="syUrl" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off">
+    </div>
+    <div class="fld">
+      <label for="syToken">Token de segurança (mesmo do Code.gs)</label>
+      <div style="display:flex;gap:8px;align-items:center">
+        <input type="password" id="syToken" placeholder="Mínimo 8 caracteres" autocomplete="new-password" style="flex:1">
+        <button type="button" class="btn" id="syToggleTk" title="Mostrar ou ocultar token" aria-label="Mostrar ou ocultar token">👁️</button>
+        <button type="button" class="btn" id="syGenTk" title="Gerar token aleatório seguro">🔑 Gerar</button>
+      </div>
+    </div>
+    <div class="acts" style="justify-content:flex-end">
+      <button type="button" class="btn" id="syCancel">Fechar</button>
+      <button type="submit" class="btn primary">Salvar e Sincronizar</button>
+    </div>
+    <details style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px">
+      <summary style="font-size:14px;font-weight:600;cursor:pointer">Passo a passo &amp; opções avançadas</summary>
+      <ol class="sy-steps">
+        <li>Crie uma planilha no <b>Google Sheets</b> e abra <b>Extensões &gt; Apps Script</b>.</li>
+        <li>Cole o código do backend (botão abaixo) e salve.</li>
+        <li>Clique em <b>Implantar &gt; Nova implantação &gt; App da Web</b> (Executar como: <b>Eu</b> | Acesso: <b>Qualquer pessoa</b>).</li>
+        <li>Cole a URL <code>/exec</code> acima e clique em <b>Salvar e Sincronizar</b>.</li>
+      </ol>
+      <div class="sy-grid">
+        <button type="button" class="btn" id="syCopyCode">📋 Copiar código Apps Script</button>
+        <button type="button" class="btn" id="syPush">↑ Enviar local → Sheets</button>
+        <button type="button" class="btn" id="syPull">↓ Baixar Sheets → Aparelho</button>
+        <button type="button" class="btn danger" id="syOff">Desconectar</button>
+      </div>
+    </details>
+  </form>
+</div>
+
+<script src="script.js"></script>
+</body>
+</html>

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Controle Vida</title>
+  <meta name="theme-color" content="#0a7bd1">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="shared/icon-192.png">
+  <link rel="apple-touch-icon" href="shared/icon-512.png">
+  <script src="shared/theme.js"></script>
+  <link rel="stylesheet" href="shared/tokens.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div class="shell" id="appShell">
+    <aside class="sidebar" aria-label="Navegação principal">
+      <div class="brand">
+        <img src="shared/icon.svg" alt="" class="brand-ico" width="34" height="34" title="Controle Vida">
+        <div class="brand-txt">
+          <strong>Controle Vida</strong>
+          <small>Painel Diário</small>
+        </div>
+        <button type="button" class="collapse-btn" id="btnToggleSidebar" aria-expanded="true" aria-label="Recolher barra lateral" title="Recolher barra lateral">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6"/>
+          </svg>
+        </button>
+      </div>
+
+      <nav class="nav" role="tablist" aria-label="Áreas principais" id="mainNav"></nav>
+
+      <div class="sidebar-foot">
+        <button type="button" class="tool-btn" id="btnTheme" title="Alternar tema (Auto / Claro / Escuro)">
+          <span class="tool-ico" id="themeIco" aria-hidden="true">🌓</span>
+          <span class="tool-lbl" id="themeLbl">Tema: Auto</span>
+        </button>
+        <button type="button" class="tool-btn" id="btnBackup" title="Exportar ou importar backup em JSON">
+          <span class="tool-ico" aria-hidden="true">💾</span>
+          <span class="tool-lbl">Backup JSON</span>
+        </button>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="mobile-bar">
+        <div class="mobile-brand">
+          <img src="shared/icon.svg" alt="" width="26" height="26">
+          <span id="mobileTitle">Trabalho</span>
+        </div>
+        <div class="mobile-acts">
+          <button type="button" class="icon-btn" id="btnThemeMob" aria-label="Alternar tema" title="Alternar tema">🌓</button>
+          <button type="button" class="icon-btn" id="btnBackupMob" aria-label="Backup JSON" title="Backup JSON">💾</button>
+        </div>
+      </header>
+
+      <main class="stage" id="stage" aria-live="polite"></main>
+
+      <nav class="bottom-nav" role="tablist" aria-label="Navegação inferior" id="bottomNav"></nav>
+    </div>
+  </div>
+
+  <div class="modal-ov" id="mdBackup" hidden role="dialog" aria-modal="true" aria-labelledby="mdBackupT">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h2 id="mdBackupT">Backup Unificado (JSON)</h2>
+        <button type="button" class="icon-btn" id="bkClose" aria-label="Fechar">✕</button>
+      </div>
+      <p class="modal-sub">Exporte ou restaure todos os dados salvos neste aparelho (Trabalho, Metas &amp; Notas e módulos futuros).</p>
+      <div class="modal-actions">
+        <button type="button" class="btn primary" id="bkExport">⬇ Exportar Backup (.json)</button>
+        <label class="btn file-btn">
+          ⬆ Importar Backup (.json)
+          <input type="file" id="bkFile" accept="application/json,.json" hidden>
+        </label>
+      </div>
+      <div class="modal-msg" id="bkMsg" hidden></div>
+    </div>
+  </div>
+
+  <script src="shared/backup.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

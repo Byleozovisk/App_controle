@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Metas &amp; Notas • Controle Vida</title>
+  <script src="../../shared/theme.js"></script>
+  <link rel="stylesheet" href="../../shared/tokens.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div class="tabs" role="tablist" aria-label="Seções de Metas e Notas">
+        <button type="button" class="tab" role="tab" id="tabMetas" aria-selected="true">Metas Pessoais</button>
+        <button type="button" class="tab" role="tab" id="tabNotas" aria-selected="false">Notas &amp; Grafo</button>
+      </div>
+      <button type="button" class="sync-btn" id="btnSync" title="Sincronização com Google Sheets (em breve)">
+        <span class="sdot" id="syncDot"></span>
+        <span id="syncLbl">Conectar Sheets</span>
+      </button>
+    </div>
+
+    <header class="banner">
+      <div class="banner-title">
+        <h1 id="mnTitle">Metas Pessoais</h1>
+      </div>
+      <p id="mnSub">Organize seus objetivos de curto, médio e longo prazo com progresso claro.</p>
+      <div class="summary-pill" id="mnSummary">0 metas ativas</div>
+    </header>
+
+    <!-- Seção Metas -->
+    <main id="viewMetas">
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Nova Meta</h2>
+        </div>
+        <form id="formMeta" class="meta-form">
+          <input type="text" id="metaTitulo" placeholder="Ex.: Ler 12 livros no ano, correr 5 km..." maxlength="100" required>
+          <select id="metaCat" aria-label="Categoria da meta">
+            <option value="Pessoal">Pessoal</option>
+            <option value="Trabalho">Trabalho</option>
+            <option value="Financeiro">Financeiro</option>
+            <option value="Saúde">Saúde</option>
+            <option value="Estudos">Estudos</option>
+          </select>
+          <input type="date" id="metaPrazo" aria-label="Prazo da meta">
+          <button type="submit" class="btn primary">+ Adicionar Meta</button>
+        </form>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Minhas Metas</h2>
+          <select id="metaFilter" class="filter-sel" aria-label="Filtrar metas">
+            <option value="todas">Todas</option>
+            <option value="ativas">Em andamento</option>
+            <option value="concluidas">Concluídas</option>
+          </select>
+        </div>
+        <div id="metasList" class="cards-grid"></div>
+      </section>
+    </main>
+
+    <!-- Seção Notas (Protótipo estilo Obsidian) -->
+    <main id="viewNotas" hidden>
+      <div class="vault-toolbar">
+        <div class="vault-left-tools">
+          <button type="button" class="btn" id="btnToggleVaultNav">📁 Pastas &amp; Notas</button>
+          <button type="button" class="btn primary" id="btnNewNote">+ Nova Nota</button>
+        </div>
+        <div class="vault-modes" role="tablist" aria-label="Modo de visualização das notas">
+          <button type="button" class="mode-btn" data-nmode="edit" aria-selected="false">Editar</button>
+          <button type="button" class="mode-btn hide-mobile" data-nmode="split" aria-selected="true">Dividido</button>
+          <button type="button" class="mode-btn" data-nmode="read" aria-selected="false">Leitura</button>
+          <button type="button" class="mode-btn" data-nmode="graph" aria-selected="false">🕸️ Grafo</button>
+        </div>
+      </div>
+
+      <div class="vault-shell">
+        <aside class="vault-sidebar" id="vaultSidebar">
+          <div class="sidebar-block">
+            <div class="sidebar-head">
+              <strong>Pastas</strong>
+              <button type="button" class="btn sm" id="btnNewFolder" title="Nova pasta">+ Pasta</button>
+            </div>
+            <div class="folder-list" id="folderList"></div>
+          </div>
+
+          <div class="sidebar-block notes-list-block">
+            <div class="sidebar-head">
+              <strong id="notesListTitle">Notas</strong>
+            </div>
+            <input type="search" id="notaBusca" class="search-in" placeholder="Buscar título, texto ou #tag...">
+            <div class="note-items" id="noteItemsList"></div>
+          </div>
+        </aside>
+
+        <section class="vault-main" id="vaultMain">
+          <!-- Workspace de Nota (Editar / Dividido / Leitura) -->
+          <div class="note-workspace" id="noteWorkspace">
+            <div class="note-empty" id="noteEmptyState" hidden>
+              <p>Selecione uma nota na lateral ou crie uma nova nota para começar.</p>
+              <button type="button" class="btn primary" id="btnEmptyNewNote">+ Criar Primeira Nota</button>
+            </div>
+
+            <div id="noteActiveWrap">
+              <div class="note-topbar">
+                <input type="text" id="noteTitleInput" class="note-title-in" placeholder="Título da nota..." maxlength="90">
+                <div class="note-topbar-acts">
+                  <select id="noteFolderSelect" aria-label="Pasta da nota"></select>
+                  <button type="button" class="btn sm" id="btnPinNote" title="Fixar nota">📌 Fixar</button>
+                  <button type="button" class="btn sm danger" id="btnDelNote" title="Excluir nota">Excluir</button>
+                </div>
+              </div>
+
+              <div class="editor-grid" id="editorGrid" data-mode="split">
+                <div class="editor-pane" id="editorPane">
+                  <div class="pane-label">
+                    <span>Markdown • Use <code>[[Nota]]</code> para conectar e <code>#tag</code> para agrupar</span>
+                  </div>
+                  <div class="editor-wrap">
+                    <textarea id="noteEditor" placeholder="Escreva aqui...&#10;&#10;Dica: digite [[ para criar ou ligar outra nota, ou - [ ] para checklist."></textarea>
+                    <div class="wikilink-menu" id="wikiMenu" hidden></div>
+                  </div>
+                </div>
+
+                <div class="preview-pane" id="previewPane">
+                  <div class="pane-label"><span>Visualização &amp; Links</span></div>
+                  <div class="md-preview" id="notePreview"></div>
+                </div>
+              </div>
+
+              <div class="links-panel" id="noteLinksPanel">
+                <div class="links-col">
+                  <small>Links nesta nota</small>
+                  <div class="links-chips" id="outgoingLinks"></div>
+                </div>
+                <div class="links-col">
+                  <small>Backlinks (notas que citam esta)</small>
+                  <div class="links-chips" id="incomingLinks"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Visão em Grafo (Rede Neural de Conexões) -->
+          <div class="graph-workspace" id="graphWorkspace" hidden>
+            <div class="graph-bar">
+              <div class="graph-controls">
+                <label class="chk-inline">
+                  <input type="checkbox" id="chkGraphTags" checked>
+                  <span>Conectar também por #tags em comum</span>
+                </label>
+                <button type="button" class="btn sm" id="btnResetGraph">Recentrar grafo</button>
+              </div>
+              <span class="sub" id="graphStats">0 nós • 0 conexões</span>
+            </div>
+            <div class="graph-canvas-wrap">
+              <canvas id="graphCanvas"></canvas>
+              <div class="graph-hint">Arraste os nós para explorar • Clique em um nó para abrir a nota</div>
+            </div>
+            <div class="graph-legend" id="graphLegend"></div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="toast" id="syncToast" hidden></div>
+
+  <script src="script.js"></script>
+</body>
+</html>

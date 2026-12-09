@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Saúde • Controle Vida</title>
+  <meta name="theme-color" content="#0a7bd1">
+  <link rel="manifest" href="../../manifest.json">
+  <link rel="icon" type="image/png" href="../../shared/icon-192.png">
+  <link rel="apple-touch-icon" href="../../shared/icon-512.png">
+  <script src="../../shared/theme.js"></script>
+  <link rel="stylesheet" href="../../shared/tokens.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div class="tabs" role="tablist" aria-label="Abas de Saúde" id="saudeTabs">
+        <button type="button" class="tab" role="tab" data-tab="diary" aria-selected="true">Diário</button>
+        <button type="button" class="tab" role="tab" data-tab="progress" aria-selected="false">Progresso</button>
+        <button type="button" class="tab" role="tab" data-tab="dieta" aria-selected="false">Plano Alimentar</button>
+        <button type="button" class="tab" role="tab" data-tab="profile" aria-selected="false">Ajustes</button>
+      </div>
+      <button type="button" class="sync-btn" id="btnSync" title="Sincronização com Google Sheets (em breve)">
+        <span class="sdot" id="syncDot"></span>
+        <span id="syncLbl">Conectar Sheets</span>
+      </button>
+    </div>
+
+    <header class="banner">
+      <div class="banner-title">
+        <h1 id="saudeTitle">Diário</h1>
+      </div>
+      <p id="saudeSub">Acompanhe calorias, macronutrientes, água e refeições do dia.</p>
+      <button type="button" class="fer-btn" id="btnAddFoodTop" title="Registrar novo alimento no diário">+ Registrar Alimento</button>
+      <div class="banner-ctrls" id="dateControls">
+        <div class="sel">
+          <label>Data do diário</label>
+          <div class="date-nav">
+            <button type="button" class="date-btn" id="btnPrevDay" aria-label="Dia anterior">‹</button>
+            <span class="date-lbl" id="lblDate">Hoje</span>
+            <button type="button" class="date-btn" id="btnNextDay" aria-label="Próximo dia">›</button>
+            <button type="button" class="date-btn today" id="btnToday">Hoje</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- ABA 1: DIÁRIO -->
+    <main id="view-diary">
+      <div class="grid">
+        <section class="card left-align">
+          <h2>Calorias &amp; Macros</h2>
+          <div class="kpi main">
+            <b id="kcalConsumed">0 kcal</b>
+            <span id="kcalRemaining">Meta: 1.850 kcal</span>
+          </div>
+          <div class="bar"><i id="barKcal"></i></div>
+          <div class="macro-grid">
+            <div class="macro-box">
+              <div class="macro-head"><span>Proteína</span><b id="valProt">0 / 135 g</b></div>
+              <div class="bar sm"><i id="barProt" class="c-blue"></i></div>
+            </div>
+            <div class="macro-box">
+              <div class="macro-head"><span>Carboidrato</span><b id="valCarb">0 / 190 g</b></div>
+              <div class="bar sm"><i id="barCarb" class="c-amber"></i></div>
+            </div>
+            <div class="macro-box">
+              <div class="macro-head"><span>Gordura</span><b id="valFat">0 / 58 g</b></div>
+              <div class="bar sm"><i id="barFat" class="c-purple"></i></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card left-align">
+          <h2>Hidratação Diária</h2>
+          <div class="kpi">
+            <b id="waterConsumed" style="color:var(--sky)">0 ml</b>
+            <span id="waterMetaLbl">Meta: 2.500 ml (0%)</span>
+          </div>
+          <div class="bar"><i id="barWater" class="c-sky"></i></div>
+          <div class="water-btns">
+            <button type="button" class="btn" data-water="200">+200 ml</button>
+            <button type="button" class="btn" data-water="300">+300 ml</button>
+            <button type="button" class="btn" data-water="500">+500 ml</button>
+            <button type="button" class="btn" data-water="-200">-200 ml</button>
+          </div>
+        </section>
+      </div>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Refeições do Dia</h2>
+          <span class="sub" id="mealsSummary">0 itens registrados</span>
+        </div>
+        <div class="meals-grid" id="mealsContainer"></div>
+      </section>
+    </main>
+
+    <!-- ABA 2: PROGRESSO -->
+    <main id="view-progress" hidden>
+      <div class="grid">
+        <section class="panel" style="margin-top:0">
+          <div class="panel-head">
+            <h2>Calorias (Últimos 7 dias)</h2>
+            <span class="tag blue" id="progTargetTag">Meta: 1.850</span>
+          </div>
+          <div class="stats-row">
+            <div><small>Média diária</small><b id="progAvgKcal">0 kcal</b></div>
+            <div><small>Dias na meta</small><b id="progDaysGoal">0/7</b></div>
+          </div>
+          <div class="week-chart" id="weekChart"></div>
+        </section>
+
+        <section class="panel" style="margin-top:0">
+          <div class="panel-head">
+            <h2>Evolução de Peso</h2>
+            <span class="tag" id="progBmiTag">IMC: --</span>
+          </div>
+          <div class="stats-row">
+            <div><small>Peso atual</small><b id="progCurWeight">-- kg</b></div>
+            <div><small>Variação total</small><b id="progDiffWeight">0,0 kg</b></div>
+          </div>
+          <form class="weight-form" id="formWeight">
+            <input type="number" id="inWeight" step="0.1" min="30" max="300" placeholder="Ex.: 72.4" required>
+            <button type="submit" class="btn primary">Registrar Peso</button>
+          </form>
+          <div id="weightChart" class="weight-chart"></div>
+          <div id="weightHistory" class="weight-list"></div>
+        </section>
+      </div>
+    </main>
+
+    <!-- ABA 3: PLANO ALIMENTAR -->
+    <main id="view-dieta" hidden>
+      <section class="panel" id="dietEmptyCard">
+        <div class="panel-head">
+          <h2>Importar Plano da Nutricionista</h2>
+        </div>
+        <p class="sub">Cole o texto do seu plano alimentar abaixo (ou importe um arquivo <code>.txt</code>) para organizar suas refeições e registrar no diário com 1 clique.</p>
+        <div class="diet-import-box">
+          <textarea id="dietPasteText" rows="7" placeholder="Cole aqui seu plano alimentar (ex.: Café da Manhã 07:30 - 2 ovos mexidos, 1 pão francês...)"></textarea>
+          <div class="acts">
+            <button type="button" class="btn primary" id="btnParseDietText">Organizar Plano</button>
+            <label class="btn file-btn">
+              📄 Importar arquivo (.txt)
+              <input type="file" id="dietTxtFile" accept=".txt,text/plain" hidden>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <div id="dietActiveWrap" hidden>
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2 id="dietTitle">Plano Alimentar</h2>
+              <div class="sub" id="dietMeta"></div>
+            </div>
+            <div class="acts" style="margin:0">
+              <button type="button" class="btn" id="btnReplaceDiet">Substituir plano</button>
+              <button type="button" class="btn danger" id="btnClearDiet">Remover</button>
+            </div>
+          </div>
+          <div class="subtabs" id="dietSubTabs">
+            <button type="button" class="tab sm" data-dsub="meals" aria-selected="true">Refeições</button>
+            <button type="button" class="tab sm" data-dsub="supps" aria-selected="false">Suplementos</button>
+            <button type="button" class="tab sm" data-dsub="notes" aria-selected="false">Orientações</button>
+          </div>
+        </section>
+
+        <div id="dsub-meals" class="meals-grid" style="margin-top:14px"></div>
+        <div id="dsub-supps" class="panel" hidden></div>
+        <div id="dsub-notes" class="panel" hidden></div>
+      </div>
+    </main>
+
+    <!-- ABA 4: AJUSTES -->
+    <main id="view-profile" hidden>
+      <div class="grid">
+        <section class="panel" style="margin-top:0">
+          <h2>Calculadora de Metas (TMB / TDEE)</h2>
+          <form id="formCalcGoals" class="form-grid">
+            <div class="fld">
+              <label for="calcSex">Sexo</label>
+              <select id="calcSex">
+                <option value="male">Masculino</option>
+                <option value="female">Feminino</option>
+              </select>
+            </div>
+            <div class="fld">
+              <label for="calcAge">Idade</label>
+              <input type="number" id="calcAge" min="12" max="110" required>
+            </div>
+            <div class="fld">
+              <label for="calcWeight">Peso (kg)</label>
+              <input type="number" id="calcWeight" step="0.1" min="30" max="300" required>
+            </div>
+            <div class="fld">
+              <label for="calcHeight">Altura (cm)</label>
+              <input type="number" id="calcHeight" min="100" max="250" required>
+            </div>
+            <div class="fld">
+              <label for="calcActivity">Nível de atividade</label>
+              <select id="calcActivity">
+                <option value="1.2">Sedentário</option>
+                <option value="1.375">Leve (1-3x/sem)</option>
+                <option value="1.55">Moderado (3-5x/sem)</option>
+                <option value="1.725">Intenso (6-7x/sem)</option>
+              </select>
+            </div>
+            <div class="fld">
+              <label for="calcGoal">Objetivo</label>
+              <select id="calcGoal">
+                <option value="lose">Perder peso</option>
+                <option value="maintain">Manter peso</option>
+                <option value="gain">Ganhar massa</option>
+              </select>
+            </div>
+            <div class="full">
+              <button type="submit" class="btn primary">Calcular e Aplicar Metas</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="panel" style="margin-top:0">
+          <h2>Metas Diárias Manuais</h2>
+          <form id="formManualGoals" class="form-grid">
+            <div class="fld">
+              <label for="goalKcal">Calorias (kcal)</label>
+              <input type="number" id="goalKcal" min="800" max="8000" required>
+            </div>
+            <div class="fld">
+              <label for="goalWater">Água (ml)</label>
+              <input type="number" id="goalWater" min="500" max="10000" step="50" required>
+            </div>
+            <div class="fld">
+              <label for="goalProt">Proteína (g)</label>
+              <input type="number" id="goalProt" min="20" max="500" required>
+            </div>
+            <div class="fld">
+              <label for="goalCarb">Carboidratos (g)</label>
+              <input type="number" id="goalCarb" min="20" max="800" required>
+            </div>
+            <div class="fld">
+              <label for="goalFat">Gorduras (g)</label>
+              <input type="number" id="goalFat" min="15" max="300" required>
+            </div>
+            <div class="full">
+              <button type="submit" class="btn primary">Salvar Metas Manuais</button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <section class="panel">
+        <h2>Dados &amp; Backup (Saúde)</h2>
+        <div class="acts">
+          <button type="button" class="btn" id="btnExportSaude">⬇ Exportar JSON</button>
+          <label class="btn file-btn">
+            ⬆ Importar JSON
+            <input type="file" id="inImportSaude" accept="application/json,.json" hidden>
+          </label>
+          <button type="button" class="btn" id="btnSeedSaude">Restaurar exemplo</button>
+          <button type="button" class="btn danger" id="btnZeroSaude">Zerar e começar com meus dados</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL REGISTRAR ALIMENTO -->
+  <div class="ov" id="mdFood" hidden role="dialog" aria-modal="true" aria-labelledby="mdFoodT">
+    <div class="dlg">
+      <div class="dlg-head">
+        <h2 id="mdFoodT">Registrar Alimento</h2>
+        <button type="button" class="btn sm" id="btnCloseFood" aria-label="Fechar">✕</button>
+      </div>
+
+      <div class="fld">
+        <label for="selTargetMeal">Refeição</label>
+        <select id="selTargetMeal">
+          <option value="cafe">Café da Manhã</option>
+          <option value="almoco">Almoço</option>
+          <option value="lanche">Lanches</option>
+          <option value="jantar">Jantar</option>
+        </select>
+      </div>
+
+      <div class="subtabs" style="margin-bottom:12px">
+        <button type="button" class="tab sm" data-ftab="catalog" aria-selected="true">Catálogo</button>
+        <button type="button" class="tab sm" data-ftab="quick" aria-selected="false">Texto Rápido</button>
+        <button type="button" class="tab sm" data-ftab="custom" aria-selected="false">Novo Alimento</button>
+      </div>
+
+      <div id="ftab-catalog">
+        <input type="search" id="inFoodSearch" class="full-in" placeholder="Buscar alimento (ex.: arroz, frango, ovo)...">
+        <div id="foodCatalogList" class="catalog-list"></div>
+        <div id="portionBox" class="portion-box" hidden>
+          <div class="portion-title" id="portionName"></div>
+          <div class="portion-ctrl">
+            <label for="inPortionGrams">Quantidade (g/ml):</label>
+            <input type="number" id="inPortionGrams" min="1" max="2000" step="1">
+          </div>
+          <div class="sub" id="portionPreview"></div>
+          <div class="acts" style="justify-content:flex-end">
+            <button type="button" class="btn" id="btnCancelPortion">Cancelar</button>
+            <button type="button" class="btn primary" id="btnConfirmPortion">Adicionar</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="ftab-quick" hidden>
+        <div class="fld">
+          <label for="inQuickFoodText">Descreva o que você comeu</label>
+          <textarea id="inQuickFoodText" rows="3" placeholder="Ex.: 2 ovos mexidos, 1 pão francês e 150g de frango"></textarea>
+        </div>
+        <div class="acts" style="justify-content:flex-end">
+          <button type="button" class="btn primary" id="btnParseQuickFood">Calcular e Adicionar</button>
+        </div>
+      </div>
+
+      <form id="ftab-custom" hidden class="form-grid">
+        <div class="fld full">
+          <label for="custName">Nome do alimento</label>
+          <input type="text" id="custName" required maxlength="60" placeholder="Ex.: Iogurte proteico">
+        </div>
+        <div class="fld">
+          <label for="custGrams">Porção base (g/ml)</label>
+          <input type="number" id="custGrams" min="1" value="100" required>
+        </div>
+        <div class="fld">
+          <label for="custKcal">Calorias (kcal)</label>
+          <input type="number" id="custKcal" min="0" required>
+        </div>
+        <div class="fld">
+          <label for="custProt">Proteína (g)</label>
+          <input type="number" id="custProt" min="0" step="0.1" value="0">
+        </div>
+        <div class="fld">
+          <label for="custCarb">Carboidrato (g)</label>
+          <input type="number" id="custCarb" min="0" step="0.1" value="0">
+        </div>
+        <div class="fld">
+          <label for="custFat">Gordura (g)</label>
+          <input type="number" id="custFat" min="0" step="0.1" value="0">
+        </div>
+        <div class="full acts" style="justify-content:flex-end">
+          <button type="submit" class="btn primary">Salvar e Usar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast" id="saudeToast" hidden></div>
+
+  <script src="script.js"></script>
+</body>
+</html>

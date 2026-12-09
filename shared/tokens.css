@@ -1,0 +1,66 @@
+/* Tokens visuais compartilhados do Controle Vida */
+:root {
+  --bg: #f3f4f6;
+  --surface: #ffffff;
+  --surface-alt: #f8fafc;
+  --ink: #1b2430;
+  --muted: #5f6b7a;
+  --brand: #0a7bd1;
+  --navy: #0039a6;
+  --cyan: #13c4d6;
+  --sky: #12a0f0;
+  --track: #e9ebee;
+  --line: #d9dde3;
+  --red: #d64545;
+  --amber: #e8a317;
+  --green: #2e9e5b;
+  --blue: #0a5ad6;
+  --purple: #7c3aed;
+  --purple-ink: #6d28d9;
+  --purple-soft: rgba(124, 58, 237, 0.11);
+  --purple-border: rgba(124, 58, 237, 0.38);
+  --shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+  --radius: 12px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f141b;
+    --surface: #18202a;
+    --surface-alt: #1e2835;
+    --ink: #e8edf3;
+    --muted: #9aa7b6;
+    --navy: #5b8cff;
+    --track: #2a3340;
+    --line: #2c3643;
+    --purple: #8b5cf6;
+    --purple-ink: #c4b5fd;
+    --purple-soft: rgba(139, 92, 246, 0.16);
+    --purple-border: rgba(167, 139, 250, 0.42);
+    --shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #0f141b;
+  --surface: #18202a;
+  --surface-alt: #1e2835;
+  --ink: #e8edf3;
+  --muted: #9aa7b6;
+  --navy: #5b8cff;
+  --track: #2a3340;
+  --line: #2c3643;
+  --purple: #8b5cf6;
+  --purple-ink: #c4b5fd;
+  --purple-soft: rgba(139, 92, 246, 0.16);
+  --purple-border: rgba(167, 139, 250, 0.42);
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}

@@ -1,0 +1,31 @@
+{
+  "name": "Controle Vida",
+  "short_name": "Controle Vida",
+  "description": "Painel diário com Trabalho, Financeiro, Saúde e Metas & Notas.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f141b",
+  "theme_color": "#0a7bd1",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "shared/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "shared/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "shared/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
