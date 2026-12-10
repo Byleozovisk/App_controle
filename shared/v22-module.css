@@ -819,3 +819,287 @@ tbody tr:hover td {
     font-size: 12.5px;
   }
 }
+
+
+/* ==========================================================================
+   RESPONSIVIDADE GLOBAL MOBILE-FIRST (TODOS OS MÓDULOS V22)
+   ========================================================================== */
+html,
+body {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+button,
+a,
+label,
+summary {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.scroll,
+.table-wrap {
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
+
+.card,
+.panel,
+.table-card,
+.cx-card,
+.mp-card,
+.meal-card,
+.goal-card,
+.kpi {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 720px) {
+  .wrap {
+    padding: 12px 12px 26px;
+  }
+
+  .top {
+    margin: -12px -12px 12px;
+    padding: 10px 50px 10px 12px;
+    gap: 8px;
+  }
+
+  .tabs {
+    flex: 1;
+    min-width: 0;
+    padding: 4px;
+    gap: 3px;
+  }
+
+  .tab {
+    padding: 8px 12px;
+    font-size: 12.5px;
+    min-height: 36px;
+  }
+
+  .banner {
+    border-radius: 20px;
+    padding: 18px 16px;
+    min-height: auto;
+    row-gap: 10px;
+  }
+
+  .banner h1 {
+    font-size: 22px;
+    line-height: 1.2;
+  }
+
+  .banner p {
+    font-size: 13.5px;
+    line-height: 1.45;
+  }
+
+  .banner-ctrls {
+    width: 100%;
+    justify-self: stretch;
+  }
+
+  .sel,
+  .mp,
+  .month-nav,
+  .date-nav {
+    width: 100%;
+    min-width: 0;
+    justify-content: space-between;
+  }
+
+  .grid,
+  .phero,
+  .meals-grid,
+  .cards-grid,
+  #gridLed {
+    grid-template-columns: 1fr !important;
+    gap: 14px;
+    margin-top: 14px;
+  }
+
+  .card,
+  .cx-card,
+  .mp-card,
+  .meal-card,
+  body:not([data-module="financeiro"]) .panel {
+    border-radius: 20px;
+    padding: 16px;
+  }
+
+  .card:hover,
+  .meal-card:hover,
+  .goal-card:hover,
+  .cx-card:hover,
+  .mp-card:hover,
+  body[data-module="financeiro"] .kpi:hover {
+    transform: none;
+  }
+
+  .table-card {
+    border-radius: 18px;
+  }
+
+  /* Financeiro KPI grid & resumo adaptados para celular */
+  body[data-module="financeiro"] .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  body[data-module="financeiro"] .kpi {
+    border-radius: 18px;
+    padding: 13px 14px;
+  }
+
+  body[data-module="financeiro"] .kpi .k-val {
+    font-size: 18px;
+  }
+
+  body[data-module="financeiro"] .chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  body[data-module="financeiro"] .chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  body[data-module="financeiro"] .chip {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  /* Saúde macros & botões de água confortáveis para toque */
+  body[data-module="saude"] .macro-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  body[data-module="saude"] .macro-box {
+    padding: 8px;
+    border-radius: 14px;
+  }
+
+  /* Trabalho: simulador e tabela de metas */
+  body[data-module="trabalho"] .mgrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  body[data-module="trabalho"] .sim-eff-btns {
+    gap: 6px;
+  }
+
+  body[data-module="trabalho"] .sim-eb {
+    padding: 8px 4px;
+    font-size: 12px;
+  }
+
+  body[data-module="trabalho"] .phero .kpi.prem b {
+    font-size: 28px;
+  }
+
+  body[data-module="trabalho"] .phero .kpi.rv b {
+    font-size: 22px;
+  }
+
+  /* Evita zoom automático no iOS Safari ao tocar em campos de texto */
+  input[type="text"],
+  input[type="search"],
+  input[type="email"],
+  input[type="url"],
+  input[type="password"],
+  input[type="date"],
+  input[type="datetime-local"],
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  /* Modais estilo bottom-sheet / confortáveis no celular */
+  .ov,
+  .modal-backdrop {
+    padding: max(12px, env(safe-area-inset-top)) 10px max(12px, env(safe-area-inset-bottom));
+    align-items: flex-end;
+  }
+
+  .dlg,
+  .modal {
+    border-radius: 22px;
+    padding: 18px 16px;
+    max-width: 100%;
+    max-height: 90dvh;
+    overflow-y: auto;
+  }
+
+  table th,
+  table td {
+    padding: 8px 6px;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 440px) {
+  body[data-module="trabalho"] .mgrid,
+  body[data-module="financeiro"] .resumo-grid {
+    grid-template-columns: 1fr;
+  }
+
+  body[data-module="saude"] .macro-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .metas {
+    flex-direction: column;
+  }
+}
+
+
+/* Refino mobile específico para Financeiro, Trabalho e Saúde */
+@media (max-width: 640px) {
+  body[data-module="financeiro"] .cx-grid,
+  body[data-module="financeiro"] .mp-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  body[data-module="financeiro"] table.day-table col.c-dia { width: 58px; }
+  body[data-module="financeiro"] table.day-table col.c-var { width: 82px; }
+  body[data-module="financeiro"] table.day-table col.c-sal { width: 92px; }
+
+  body[data-module="financeiro"] table.day-table thead th,
+  body[data-module="financeiro"] table.day-table tbody td {
+    padding: 8px 6px;
+    font-size: 12px;
+  }
+
+  body[data-module="financeiro"] .d-num { font-size: 13px; }
+  body[data-module="financeiro"] .d-wk { display: block; margin-left: 0; font-size: 10px; }
+
+  body[data-module="trabalho"] #pTb input.mny {
+    max-width: 112px;
+    font-size: 15px;
+    padding: 6px 8px;
+  }
+
+  body[data-module="trabalho"] #tb0 .sb {
+    width: 34px;
+    height: 34px;
+  }
+
+  body[data-module="saude"] .water-btns {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  body[data-module="saude"] .water-btns .btn {
+    width: 100%;
+    min-height: 40px;
+  }
+}

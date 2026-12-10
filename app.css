@@ -17,6 +17,8 @@ body {
 
 button {
   font-family: inherit;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 :focus-visible {
@@ -526,11 +528,12 @@ button {
 
   .bottom-nav {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    gap: 4px;
-    padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 3px;
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
     background: var(--surface);
     border-top: 1px solid var(--line);
+    box-shadow: 0 -4px 18px rgba(18, 43, 34, 0.06);
   }
 
   .bnav-item {
@@ -538,17 +541,32 @@ button {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 3px;
-    padding: 8px 4px;
+    gap: 2px;
+    min-height: 48px;
+    padding: 6px 2px;
     border: 0;
-    border-radius: 16px;
+    border-radius: 14px;
     background: transparent;
     color: var(--muted);
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 600;
     cursor: pointer;
     min-width: 0;
-    transition: background 0.18s ease, color 0.18s ease;
+    transition: background 0.18s ease, color 0.18s ease, transform 0.12s ease;
+  }
+
+  .bnav-item:active {
+    transform: scale(0.95);
+  }
+
+  .bnav-item .nav-ico {
+    width: 20px;
+    height: 20px;
+  }
+
+  .bnav-item .nav-ico svg {
+    width: 18px;
+    height: 18px;
   }
 
   .bnav-item span:last-child {
@@ -566,5 +584,12 @@ button {
 
   .bnav-item[aria-selected="true"] .nav-ico {
     color: var(--mint, #A3E6C5);
+  }
+
+  .modal-box {
+    max-height: 90dvh;
+    overflow-y: auto;
+    padding: 20px;
+    border-radius: 22px;
   }
 }

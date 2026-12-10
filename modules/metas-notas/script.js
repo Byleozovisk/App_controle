@@ -339,8 +339,8 @@
       }
     }
     if (noteMode === "graph") setNoteMode("edit");
-    if (window.innerWidth < 820) {
-      document.getElementById("vaultSidebar").classList.remove("open");
+    if (window.innerWidth <= 1120) {
+      closeMobileDrawers();
     }
     renderVault();
   }
@@ -1217,9 +1217,32 @@
   }
 
   /* ===== EVENTOS DA INTERFACE OBSIDIAN ===== */
+  var drawerBackdrop = document.getElementById("obsDrawerBackdrop");
+  var vaultSidebarEl = document.getElementById("vaultSidebar");
+  var obsInspectorEl = document.getElementById("obsInspector");
+
+  function closeMobileDrawers() {
+    if (vaultSidebarEl) vaultSidebarEl.classList.remove("open");
+    if (obsInspectorEl) obsInspectorEl.classList.remove("open");
+    if (drawerBackdrop) drawerBackdrop.hidden = true;
+  }
+
+  function syncDrawerBackdrop() {
+    if (!drawerBackdrop) return;
+    var anyOpen = (vaultSidebarEl && vaultSidebarEl.classList.contains("open")) ||
+                  (obsInspectorEl && obsInspectorEl.classList.contains("open"));
+    drawerBackdrop.hidden = !anyOpen;
+  }
+
+  if (drawerBackdrop) {
+    drawerBackdrop.addEventListener("click", closeMobileDrawers);
+  }
+
   document.getElementById("btnToggleVaultNav").addEventListener("click", function () {
-    if (window.innerWidth < 820) {
-      document.getElementById("vaultSidebar").classList.toggle("open");
+    if (window.innerWidth <= 820) {
+      if (obsInspectorEl) obsInspectorEl.classList.remove("open");
+      vaultSidebarEl.classList.toggle("open");
+      syncDrawerBackdrop();
     } else {
       explorerOpen = !explorerOpen;
       applyPanelLayout();
@@ -1228,13 +1251,68 @@
   });
 
   document.getElementById("btnMobExplorer").addEventListener("click", function () {
-    document.getElementById("vaultSidebar").classList.toggle("open");
+    if (obsInspectorEl) obsInspectorEl.classList.remove("open");
+    vaultSidebarEl.classList.toggle("open");
+    syncDrawerBackdrop();
   });
 
+  var btnMobInspector = document.getElementById("btnMobInspector");
+  if (btnMobInspector) {
+    btnMobInspector.addEventListener("click", function () {
+      if (window.innerWidth <= 1120) {
+        if (vaultSidebarEl) vaultSidebarEl.classList.remove("open");
+        obsInspectorEl.classList.toggle("open");
+        syncDrawerBackdrop();
+        if (obsInspectorEl.classList.contains("open")) {
+          inspectorOpen = true;
+          requestAnimationFrame(renderLocalGraph);
+        }
+      } else {
+        inspectorOpen = !inspectorOpen;
+        applyPanelLayout();
+        if (inspectorOpen) requestAnimationFrame(renderLocalGraph);
+      }
+    });
+  }
+
+  var btnMobQuickSearch = document.getElementById("btnMobQuickSearch");
+  if (btnMobQuickSearch) {
+    btnMobQuickSearch.addEventListener("click", function () {
+      closeMobileDrawers();
+      openQuickSwitcher();
+    });
+  }
+
+  var btnMobDaily = document.getElementById("btnMobDaily");
+  if (btnMobDaily) {
+    btnMobDaily.addEventListener("click", function () {
+      closeMobileDrawers();
+      openDailyNote();
+    });
+  }
+
+  var btnMobGraph = document.getElementById("btnMobGraph");
+  if (btnMobGraph) {
+    btnMobGraph.addEventListener("click", function () {
+      closeMobileDrawers();
+      setNoteMode("graph");
+    });
+  }
+
   document.getElementById("btnToggleInspector").addEventListener("click", function () {
-    inspectorOpen = !inspectorOpen;
-    applyPanelLayout();
-    if (inspectorOpen) requestAnimationFrame(renderLocalGraph);
+    if (window.innerWidth <= 1120) {
+      if (vaultSidebarEl) vaultSidebarEl.classList.remove("open");
+      obsInspectorEl.classList.toggle("open");
+      syncDrawerBackdrop();
+      if (obsInspectorEl.classList.contains("open")) {
+        inspectorOpen = true;
+        requestAnimationFrame(renderLocalGraph);
+      }
+    } else {
+      inspectorOpen = !inspectorOpen;
+      applyPanelLayout();
+      if (inspectorOpen) requestAnimationFrame(renderLocalGraph);
+    }
   });
 
   document.getElementById("btnNewNote").addEventListener("click", function () { createNewNote(); });

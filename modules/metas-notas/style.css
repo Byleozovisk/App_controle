@@ -2824,3 +2824,231 @@ body.view-notas .graph-canvas-wrap {
   border-color: var(--brand);
   transform: translateY(-1px);
 }
+
+
+/* ==========================================================================
+   OBSIDIAN MOBILE & TABLET DRAWERS + COMPACT RESPONSIVE UX
+   ========================================================================== */
+.obs-mob-quick,
+.obs-mob-insp {
+  display: none;
+}
+
+.obs-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: rgba(11, 23, 19, 0.56);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+@media (max-width: 1120px) {
+  .obs-mob-insp {
+    display: inline-flex;
+  }
+
+  .obs-app,
+  .obs-app:not(.inspector-hidden) {
+    grid-template-columns: 50px 236px minmax(0, 1fr) 0px;
+  }
+
+  .obs-app.explorer-hidden,
+  .obs-app.explorer-hidden:not(.inspector-hidden) {
+    grid-template-columns: 50px 0px minmax(0, 1fr) 0px;
+  }
+
+  .obs-inspector {
+    position: fixed;
+    right: 10px;
+    top: 10px;
+    bottom: 10px;
+    width: min(310px, 86vw);
+    z-index: 65;
+    border: 1px solid var(--line) !important;
+    border-radius: 22px;
+    box-shadow: 0 24px 60px rgba(11, 23, 19, 0.36);
+    display: none !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    padding: 14px !important;
+  }
+
+  .obs-inspector.open {
+    display: flex !important;
+  }
+}
+
+@media (max-width: 820px) {
+  body.view-notas .wrap {
+    padding: 0;
+  }
+
+  .obs-app,
+  .obs-app.explorer-hidden,
+  .obs-app.inspector-hidden,
+  .obs-app.explorer-hidden.inspector-hidden {
+    grid-template-columns: 1fr !important;
+    border-radius: 0;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .obs-mob-quick {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding: 10px 10px 4px;
+  }
+
+  .obs-mq-btn {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--ink);
+    padding: 8px 6px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .obs-mq-btn:active {
+    background: var(--track);
+  }
+
+  .obs-explorer {
+    position: fixed;
+    left: 10px;
+    top: 10px;
+    bottom: 10px;
+    width: min(306px, 86vw);
+    z-index: 65;
+    border: 1px solid var(--line) !important;
+    border-radius: 22px;
+    box-shadow: 0 24px 60px rgba(11, 23, 19, 0.36);
+    display: none !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+  }
+
+  .obs-explorer.open {
+    display: flex !important;
+  }
+
+  .obs-folder-acts {
+    opacity: 1;
+  }
+
+  .obs-tree-file,
+  .obs-folder-toggle {
+    min-height: 36px;
+  }
+
+  .obs-tabs-bar {
+    padding: 6px 8px 0;
+    gap: 4px;
+  }
+
+  .obs-tab {
+    max-width: 145px;
+    padding: 6px 8px 7px 10px;
+    font-size: 12px;
+  }
+
+  .obs-doc-nav {
+    padding: 6px 10px;
+    gap: 6px;
+  }
+
+  .obs-breadcrumb {
+    display: none;
+  }
+
+  .obs-sheet-scroll {
+    padding: 16px 14px 36px;
+  }
+
+  .obs-inline-title {
+    font-size: 23px !important;
+  }
+
+  .obs-props {
+    gap: 6px;
+    padding: 6px 0 10px;
+  }
+
+  .obs-prop-meta {
+    margin-left: 0;
+    width: 100%;
+    font-size: 11px;
+  }
+
+  /* Barra Markdown em 1 linha deslizável no celular */
+  .obs-md-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding: 5px;
+    gap: 4px;
+  }
+
+  .obs-md-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .obs-md-bar button {
+    flex: none;
+    padding: 6px 10px;
+    min-height: 34px;
+  }
+
+  .obs-wysiwyg {
+    font-size: 15px;
+    min-height: 300px;
+    padding-bottom: 100px;
+  }
+
+  .obs-statusbar {
+    padding: 5px 12px;
+    font-size: 11px;
+  }
+
+  .obs-status-right {
+    gap: 10px;
+  }
+
+  .obs-qs-ov {
+    padding: 14px 10px;
+  }
+}
+
+@media (max-width: 540px) {
+  .obs-drive-btn {
+    padding: 6px 8px !important;
+    min-width: 30px;
+    justify-content: center;
+  }
+
+  #driveSyncLbl {
+    display: none;
+  }
+
+  #obsStatusChars {
+    display: none;
+  }
+
+  .graph-bar {
+    gap: 6px;
+  }
+
+  .graph-controls {
+    gap: 6px;
+  }
+
+  .graph-hint {
+    display: none;
+  }
+}

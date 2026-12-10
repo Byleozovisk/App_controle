@@ -101,6 +101,11 @@
 
         <!-- Explorador Esquerdo (Árvore de Pastas / Busca / Tags) -->
         <aside class="obs-explorer" id="vaultSidebar" aria-label="Explorador do cofre">
+          <div class="obs-mob-quick">
+            <button type="button" class="obs-mq-btn" id="btnMobQuickSearch">🔍 Buscar</button>
+            <button type="button" class="obs-mq-btn" id="btnMobDaily">📅 Hoje</button>
+            <button type="button" class="obs-mq-btn" id="btnMobGraph">🕸️ Grafo</button>
+          </div>
           <div class="obs-exp-tabs" role="tablist">
             <button type="button" class="obs-exp-tab active" data-exptab="files" title="Arquivos e pastas">Arquivos</button>
             <button type="button" class="obs-exp-tab" data-exptab="search" title="Buscar em todas as notas">Busca</button>
@@ -184,6 +189,7 @@
                   </div>
                   <button type="button" class="obs-ico-btn" id="btnPinNote" title="Fixar nota">📌</button>
                   <button type="button" class="obs-ico-btn danger" id="btnDelNote" title="Excluir nota">🗑️</button>
+                  <button type="button" class="obs-ico-btn obs-mob-insp" id="btnMobInspector" title="Grafo Local, Sumário e Backlinks" aria-label="Abrir inspetor">◫</button>
                 </div>
               </div>
 
@@ -307,6 +313,7 @@
             <div class="obs-links-list" id="outgoingLinks"></div>
           </div>
         </aside>
+        <div class="obs-drawer-backdrop" id="obsDrawerBackdrop" hidden></div>
       </div>
 
       <!-- Quick Switcher Modal (Ctrl+K estilo Obsidian) -->
