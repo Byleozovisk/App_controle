@@ -2,6 +2,9 @@
   "use strict";
 
   var METAS_KEY = "metas-pessoais-v1";
+  var NOTAS_KEY = "notas-diarias-v1";
+  var FOLDERS_KEY = "notas-pastas-v1";
+  var DRIVE_IMG_KEY = "notas-drive-images-v1";
   var DRIVE_CFG_KEY = "notas-drive-sync-cfg-v1";
   var DRIVE_ROOT_FOLDER_ID = "1Zt7yi8W7zl4sHOEoj4OEUKEZZ0gpQpGY";
   var FOLDER_COLORS = ["#2A5C43", "#7C5CFA", "#E08A2E", "#0a5ad6", "#DC4C4C", "#0D9488", "#6D28D9", "#122B22"];
@@ -49,11 +52,21 @@
     return "Atualizado " + dd + "/" + mm + " " + hh + ":" + mi;
   }
 
-  /* ===== ESTADO (Notas em memória, banco de dados direto no Google Drive — sem localStorage) ===== */
+  /* ===== ESTADO (Local-First em localStorage + atualização direta dos arquivos no Google Drive) ===== */
   var metas = loadJson(METAS_KEY, []);
-  var folders = [];
-  var notas = [];
+  var folders = loadJson(FOLDERS_KEY, []);
+  var notas = loadJson(NOTAS_KEY, []);
   var driveImages = {};
+  try {
+    var savedImgs = JSON.parse(localStorage.getItem(DRIVE_IMG_KEY) || "null");
+    if (savedImgs && typeof savedImgs === "object") driveImages = savedImgs;
+  } catch (e) {}
+
+  function saveVaultCache() {
+    saveJson(NOTAS_KEY, notas);
+    saveJson(FOLDERS_KEY, folders);
+    try { localStorage.setItem(DRIVE_IMG_KEY, JSON.stringify(driveImages)); } catch (e) {}
+  }
 
   var driveCfg = { url: "", token: "", lastSync: 0 };
   try {
@@ -73,11 +86,14 @@
 
   var activeSub = "metas";
   var activeFolder = "";
-  var activeNoteId = null;
-  var openTabIds = [];
-  var navHistory = [];
-  var navIndex = -1;
+  var activeNoteId = notas.length ? notas[0].id : null;
+  var openTabIds = activeNoteId ? [activeNoteId] : [];
+  var navHistory = activeNoteId ? [activeNoteId] : [];
+  var navIndex = activeNoteId ? 0 : -1;
   var collapsedFolders = {};
+  folders.forEach(function (f) {
+    if (f.split("/").length > 1) collapsedFolders[f] = true;
+  });
   var expTab = "files";
   var noteMode = "edit";
   var activeLineIdx = -1;
@@ -359,6 +375,7 @@
       texto: "# " + title.trim() + "\n\n"
     };
     notas.unshift(newNote);
+    saveVaultCache();
     expandFolderAncestors(targetFolder);
     openNoteById(newNote.id);
     driveSaveNote(newNote);
@@ -378,6 +395,7 @@
       texto: ""
     };
     notas.unshift(n);
+    saveVaultCache();
     expandFolderAncestors(targetFolder);
     openNoteById(n.id);
     if (noteMode !== "edit") setNoteMode("edit");
@@ -412,6 +430,7 @@
       texto: "# Diário — " + dd + "/" + mm + "/" + yyyy + "\n\n## Prioridades de hoje\n- [ ] \n\n## Notas rápidas\n- \n\n#diario"
     };
     notas.unshift(n);
+    saveVaultCache();
     expandFolderAncestors("Diário");
     openNoteById(n.id);
     driveSaveNote(n);
@@ -1250,6 +1269,7 @@
     if (!name) return;
     expandFolderAncestors(name);
     activeFolder = name;
+    saveVaultCache();
     renderVault();
     driveCreateFolder(name);
   });
@@ -1280,6 +1300,7 @@
       if (activeFolder === fname || activeFolder.indexOf(fname + "/") === 0) activeFolder = "";
       openTabIds = openTabIds.filter(function (id) { return !!findNoteById(id); });
       if (activeNoteId && !findNoteById(activeNoteId)) activeNoteId = openTabIds[0] || null;
+      saveVaultCache();
       renderVault();
       driveDeleteFolder(fname);
       return;
@@ -1382,6 +1403,7 @@
       var toIdx = folders.indexOf(targetName);
       if (toIdx === -1) toIdx = folders.length;
       folders.splice(placeAfter ? toIdx + 1 : toIdx, 0, drag.name);
+      saveVaultCache();
       renderVault();
       return;
     }
@@ -1406,6 +1428,7 @@
         if (tIdx === -1) tIdx = notas.length;
         notas.splice(after ? tIdx + 1 : tIdx, 0, movedNote);
         expandFolderAncestors(targetFolderName);
+        saveVaultCache();
         renderVault();
         if (folderChanged) driveSaveNote(movedNote);
         return;
@@ -1418,6 +1441,7 @@
         if (destFolder !== undefined && movedNote.folder !== destFolder) {
           movedNote.folder = destFolder;
           expandFolderAncestors(destFolder);
+          saveVaultCache();
           renderVault();
           driveSaveNote(movedNote);
         }
@@ -1482,6 +1506,7 @@
     if (!note) return;
     note.titulo = noteTitleInput.value;
     note.atualizadoEm = Date.now();
+    saveVaultCache();
     renderFileTree();
     renderOpenTabs();
     renderNoteInspectorAndStatus(note);
@@ -1504,6 +1529,7 @@
     note.folder = ev.target.value;
     activeFolder = note.folder;
     note.atualizadoEm = Date.now();
+    saveVaultCache();
     renderFileTree();
     renderNoteInspectorAndStatus(note);
     driveSaveNote(note);
@@ -1513,6 +1539,7 @@
     var note = getActiveNote();
     if (!note) return;
     note.fixada = !note.fixada;
+    saveVaultCache();
     renderVault();
   });
 
@@ -1526,6 +1553,7 @@
     openTabIds = openTabIds.filter(function (id) { return id !== delId; });
     activeNoteId = openTabIds[0] || (notas.length ? notas[0].id : null);
     if (activeNoteId && openTabIds.indexOf(activeNoteId) === -1) openTabIds.push(activeNoteId);
+    saveVaultCache();
     renderVault();
     driveDeleteNote(delNote);
   });
@@ -1747,6 +1775,7 @@
     if (!note || !obsEditor) return;
     note.texto = editorDomToMarkdown(obsEditor);
     note.atualizadoEm = Date.now();
+    saveVaultCache();
     renderMarkdownPreview(note);
     renderNoteInspectorAndStatus(note);
     updateWikiAutocomplete();
@@ -2016,6 +2045,7 @@
       lines[idx] = lines[idx].replace(/^(\s*-\s*\[)[ xX](\]\s+)/, "$1" + (cb.checked ? "x" : " ") + "$2");
       note.texto = lines.join("\n");
       note.atualizadoEm = Date.now();
+      saveVaultCache();
       renderLiveEditor(note);
       renderMarkdownPreview(note);
       scheduleDriveSave(note);
@@ -2999,15 +3029,19 @@
       var json = await driveApiCall({ action: "pull" });
       if (!json) return false;
 
+      var pinnedMap = {};
+      notas.forEach(function (old) { if (old.fixada) pinnedMap[old.driveId || old.id] = true; });
+
       folders = Array.isArray(json.folders) ? json.folders.slice() : [];
       driveImages = (json.images && typeof json.images === "object") ? json.images : {};
       notas = (Array.isArray(json.notes) ? json.notes : []).map(function (n) {
+        var did = n.driveId || n.id || uid("n_");
         return {
-          id: n.driveId || n.id || uid("n_"),
+          id: did,
           driveId: n.driveId || n.id || "",
           titulo: n.titulo || "Sem título",
           folder: n.folder || "",
-          fixada: false,
+          fixada: !!pinnedMap[did],
           criadoEm: Number(n.criadoEm) || Date.now(),
           atualizadoEm: Number(n.atualizadoEm) || Date.now(),
           texto: String(n.texto || "")
@@ -3031,11 +3065,12 @@
         openTabIds.push(activeNoteId);
       }
 
+      saveVaultCache();
       driveCfg.lastSync = Date.now();
       saveDriveCfg();
       renderVault();
       var hm = new Date(driveCfg.lastSync).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-      setDriveSyncUI("ok", "Drive • " + hm, "Carregado do Google Drive às " + hm + " (" + notas.length + " notas, " + folders.length + " pastas).");
+      setDriveSyncUI("ok", "Drive • " + hm, "Cache local atualizado do Drive às " + hm + " (" + notas.length + " notas).");
       return true;
     } catch (err) {
       setDriveSyncUI("err", "Erro no Drive", "Falha ao ler do Google Drive: " + (err && err.message ? err.message : err));
@@ -3070,6 +3105,7 @@
         if (activeNoteId === oldId) activeNoteId = note.id;
         openTabIds = openTabIds.map(function (id) { return id === oldId ? note.id : id; });
         navHistory = navHistory.map(function (id) { return id === oldId ? note.id : id; });
+        saveVaultCache();
         renderFileTree();
         renderOpenTabs();
       }
@@ -3146,6 +3182,10 @@
   function closeDriveSyncModal() { mdDriveSync.hidden = true; }
 
   document.getElementById("btnDriveSync").addEventListener("click", openDriveSyncModal);
+  document.getElementById("btnDrivePullNow").addEventListener("click", function () {
+    if (!driveCfg.url) { openDriveSyncModal(); return; }
+    drivePull();
+  });
   document.getElementById("btnRibbonSync").addEventListener("click", openDriveSyncModal);
   document.getElementById("btnEmptyConnect").addEventListener("click", openDriveSyncModal);
   document.getElementById("drCancel").addEventListener("click", closeDriveSyncModal);
@@ -3191,11 +3231,6 @@
   document.getElementById("drOff").addEventListener("click", function () {
     driveCfg = { url: "", token: "", lastSync: 0 };
     saveDriveCfg();
-    notas = [];
-    folders = [];
-    driveImages = {};
-    openTabIds = [];
-    activeNoteId = null;
     refreshDriveSyncBadge();
     renderVault();
   });
@@ -3228,7 +3263,8 @@
   renderMetas();
   renderVault();
   switchSub(forcedView === "notas" ? "notas" : "metas");
-  if (forcedView === "notas" && driveCfg.url && driveCfg.token) {
+  /* Abre instantâneo do localStorage se já houver cache; só baixa tudo do Drive se o cache local estiver vazio */
+  if (forcedView === "notas" && driveCfg.url && driveCfg.token && notas.length === 0) {
     drivePull();
   }
 })();

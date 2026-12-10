@@ -147,6 +147,7 @@
             <button type="button" class="obs-ico-btn obs-mob-menu" id="btnMobExplorer" title="Abrir explorador" aria-label="Abrir explorador">☰</button>
             <div class="obs-open-tabs" id="obsOpenTabs" role="tablist" aria-label="Notas abertas"></div>
             <button type="button" class="obs-ico-btn obs-add-tab" id="btnTabNewNote" title="Nova aba de nota" aria-label="Nova nota">+</button>
+            <button type="button" class="obs-ico-btn obs-pull-btn" id="btnDrivePullNow" title="Puxar novidades do Google Drive agora" aria-label="Puxar do Google Drive">↻</button>
             <button type="button" class="sync-btn obs-drive-btn" id="btnDriveSync" title="Sincronizar com Google Drive">
               <span class="sdot" id="driveSyncDot"></span>
               <span id="driveSyncLbl">Conectar Drive</span>
@@ -158,7 +159,7 @@
             <div class="note-empty" id="noteEmptyState" hidden>
               <div class="obs-empty-card" id="obsEmptyCard">
                 <h3 id="obsEmptyTitle">Conecte sua pasta do Google Drive</h3>
-                <p id="obsEmptyDesc">Suas notas vivem diretamente na pasta <b>Notas</b> do Google Drive (sem usar <code>localStorage</code>). Conecte o Apps Script para carregar todas as pastas e arquivos <code>.md</code>.</p>
+                <p id="obsEmptyDesc">Suas notas ficam em cache local rápido (<code>localStorage</code>) e sincronizam diretamente com os arquivos <code>.md</code> da sua pasta <b>Notas</b> no Google Drive.</p>
                 <div class="obs-empty-acts">
                   <button type="button" class="btn primary" id="btnEmptyConnect">☁️ Conectar Google Drive</button>
                   <button type="button" class="btn" id="btnEmptyNewNote">+ Nova Nota</button>
@@ -323,7 +324,7 @@
       <div class="ov" id="mdDriveSync" hidden role="dialog" aria-modal="true" aria-labelledby="mdDriveSyncT">
         <form class="dlg" id="fDriveSync" style="max-width:500px">
           <h2 id="mdDriveSyncT">Sincronização (Google Drive)</h2>
-          <div class="sub" style="margin:-6px 0 12px">Usa diretamente sua pasta <b>Notas</b> no Google Drive como banco de dados (sem salvar notas no <code>localStorage</code>).</div>
+          <div class="sub" style="margin:-6px 0 12px">Salva instantaneamente em cache local (<code>localStorage</code>) e atualiza os arquivos <code>.md</code> direto na sua pasta <b>Notas</b> do Google Drive.</div>
           <div class="sy-stat" id="drStat">Nenhuma pasta do Google Drive conectada.</div>
           <div class="fld">
             <label for="drUrl">URL do Web App (Apps Script)</label>

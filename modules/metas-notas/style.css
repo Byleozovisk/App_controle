@@ -2634,8 +2634,16 @@ body.view-notas .graph-canvas-wrap {
 /* ==========================================================================
    GOOGLE DRIVE SYNC UI, SUBPASTAS ANINHADAS E IMAGENS EMBED
    ========================================================================== */
-.obs-drive-btn {
+.obs-pull-btn {
   margin-left: auto;
+  margin-bottom: 5px;
+  font-size: 15px;
+  font-weight: 700;
+  flex: none;
+}
+
+.obs-drive-btn {
+  margin-left: 4px;
   margin-bottom: 5px;
   padding: 5px 12px !important;
   font-size: 12px !important;
