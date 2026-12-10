@@ -242,13 +242,19 @@
                   <input type="checkbox" id="chkGraphTags" checked>
                   <span>Conectar #tags</span>
                 </label>
-                <button type="button" class="btn sm" id="btnResetGraph">Recentrar</button>
+                <button type="button" class="btn sm" id="btnFitGraph">⌖ Ajustar</button>
+                <button type="button" class="btn sm" id="btnResetGraph">↻ Reorganizar</button>
               </div>
               <span class="sub" id="graphStats">0 nós • 0 conexões</span>
             </div>
             <div class="graph-canvas-wrap">
               <canvas id="graphCanvas"></canvas>
-              <div class="graph-hint">Arraste os nós para explorar • Clique em um nó para abrir a nota</div>
+              <div class="graph-zoom-ctrls" aria-label="Controles de zoom do grafo">
+                <button type="button" id="btnGraphZoomIn" title="Aproximar (+)" aria-label="Aproximar">+</button>
+                <button type="button" id="btnGraphZoomOut" title="Afastar (-)" aria-label="Afastar">−</button>
+                <button type="button" id="btnGraphFitFab" title="Ajustar à tela" aria-label="Ajustar à tela">⌖</button>
+              </div>
+              <div class="graph-hint">Scroll: zoom • Arraste o fundo: mover • Clique no nó: abrir nota</div>
             </div>
             <div class="graph-legend" id="graphLegend"></div>
           </div>

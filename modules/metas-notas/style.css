@@ -2780,3 +2780,39 @@ body.view-notas .graph-canvas-wrap {
 .sy-steps li {
   margin-bottom: 4px;
 }
+
+
+/* Controles flutuantes de Zoom do Grafo Global */
+.graph-zoom-ctrls {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  z-index: 5;
+}
+
+.graph-zoom-ctrls button {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow);
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.14s ease;
+}
+
+.graph-zoom-ctrls button:hover {
+  border-color: var(--brand);
+  transform: translateY(-1px);
+}

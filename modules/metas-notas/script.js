@@ -2169,46 +2169,111 @@
     }
   });
 
-  /* ===== GRAFO GLOBAL INTERATIVO (CANVAS FORCE-DIRECTED) ===== */
+  /* ===== GRAFO GLOBAL RESPONSIVO ESTILO OBSIDIAN (PAN, ZOOM, ALPHA COOLING, ZERO FLICKER) ===== */
   var graphCanvas = document.getElementById("graphCanvas");
   var graphNodes = [];
   var graphEdges = [];
+  var graphNodeMap = {};
   var graphRaf = null;
+  var graphAlpha = 0;
+  var graphCam = { x: 0, y: 0, zoom: 1 };
   var hoverNode = null;
   var dragNode = null;
+  var panActive = false;
+  var panStartX = 0;
+  var panStartY = 0;
+  var panCamStartX = 0;
+  var panCamStartY = 0;
   var dragMoved = false;
   var dragStartX = 0;
   var dragStartY = 0;
+  var activePointers = {};
+  var pinchStartDist = 0;
+  var pinchStartZoom = 1;
 
-  function buildGraphData() {
+  function screenToWorld(sx, sy) {
+    var wrap = graphCanvas.parentElement;
+    var w = (wrap && wrap.clientWidth) || 600;
+    var h = (wrap && wrap.clientHeight) || 420;
+    return {
+      x: (sx - w / 2) / graphCam.zoom + graphCam.x,
+      y: (sy - h / 2) / graphCam.zoom + graphCam.y
+    };
+  }
+
+  function fitGraphToView() {
+    var wrap = graphCanvas.parentElement;
+    var w = (wrap && wrap.clientWidth) || 600;
+    var h = (wrap && wrap.clientHeight) || 420;
+    if (!graphNodes.length) {
+      graphCam = { x: 0, y: 0, zoom: 1 };
+      return;
+    }
+    var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    graphNodes.forEach(function (n) {
+      if (n.x < minX) minX = n.x;
+      if (n.x > maxX) maxX = n.x;
+      if (n.y < minY) minY = n.y;
+      if (n.y > maxY) maxY = n.y;
+    });
+    var spanX = Math.max(160, maxX - minX + 140);
+    var spanY = Math.max(160, maxY - minY + 140);
+    graphCam.x = (minX + maxX) / 2;
+    graphCam.y = (minY + maxY) / 2;
+    graphCam.zoom = Math.max(0.26, Math.min(1.35, Math.min(w / spanX, h / spanY) * 0.92));
+  }
+
+  function buildGraphData(preservePos) {
     var includeTags = document.getElementById("chkGraphTags").checked;
-    var rect = graphCanvas.parentElement.getBoundingClientRect();
-    var w = Math.max(300, rect.width || 600);
-    var h = Math.max(300, rect.height || 420);
 
     var oldPos = {};
-    graphNodes.forEach(function (n) { oldPos[n.id] = { x: n.x, y: n.y }; });
+    if (preservePos) {
+      graphNodes.forEach(function (n) { oldPos[n.id] = { x: n.x, y: n.y }; });
+    }
+
+    /* Agrupa posições iniciais por pasta raiz para clusters limpos desde o 1º frame */
+    var rootGroups = [];
+    notas.forEach(function (n) {
+      var r = rootFolderName(n.folder) || "Notas";
+      if (rootGroups.indexOf(r) === -1) rootGroups.push(r);
+    });
+    var groupRadius = Math.max(140, Math.sqrt(Math.max(1, notas.length)) * 38);
+    var groupCounters = {};
 
     graphNodes = notas.map(function (n, idx) {
-      var angle = (idx / Math.max(1, notas.length)) * Math.PI * 2;
-      var r = Math.min(w, h) * 0.28;
+      var rName = rootFolderName(n.folder) || "Notas";
+      var gIdx = Math.max(0, rootGroups.indexOf(rName));
+      var gAngle = (gIdx / Math.max(1, rootGroups.length)) * Math.PI * 2;
+      var cx = rootGroups.length > 1 ? Math.cos(gAngle) * groupRadius : 0;
+      var cy = rootGroups.length > 1 ? Math.sin(gAngle) * groupRadius : 0;
+      var localIdx = groupCounters[rName] || 0;
+      groupCounters[rName] = localIdx + 1;
+
+      var golden = localIdx * 2.399963229728653;
+      var localR = 26 * Math.sqrt(localIdx + 1);
       var prev = oldPos[n.id];
+
       return {
         id: n.id,
         title: n.titulo || "Sem título",
-        folder: n.folder || "Geral",
-        color: folderColor(n.folder || "Geral"),
+        folder: n.folder || "",
+        rootFolder: rName,
+        color: folderColor(n.folder || ""),
         tags: extractTags(n.texto),
-        x: prev ? prev.x : w / 2 + Math.cos(angle) * r,
-        y: prev ? prev.y : h / 2 + Math.sin(angle) * r,
+        x: prev ? prev.x : cx + Math.cos(golden) * localR,
+        y: prev ? prev.y : cy + Math.sin(golden) * localR,
         vx: 0,
         vy: 0,
         degree: 0
       };
     });
 
+    graphNodeMap = {};
     var byTitle = {};
-    graphNodes.forEach(function (gn) { byTitle[normTitle(gn.title)] = gn; });
+    graphNodes.forEach(function (gn) {
+      graphNodeMap[gn.id] = gn;
+      byTitle[normTitle(gn.title)] = gn;
+    });
 
     var edgeSet = {};
     graphEdges = [];
@@ -2237,55 +2302,46 @@
       }
     }
 
-    var nodeMap = {};
-    graphNodes.forEach(function (n) { nodeMap[n.id] = n; });
     graphEdges.forEach(function (e) {
-      if (nodeMap[e.source]) nodeMap[e.source].degree++;
-      if (nodeMap[e.target]) nodeMap[e.target].degree++;
+      if (graphNodeMap[e.source]) graphNodeMap[e.source].degree++;
+      if (graphNodeMap[e.target]) graphNodeMap[e.target].degree++;
     });
 
     document.getElementById("graphStats").textContent =
       graphNodes.length + " nós • " + graphEdges.length + " conexões";
 
-    var usedFolders = [];
-    graphNodes.forEach(function (n) {
-      if (usedFolders.indexOf(n.folder) === -1) usedFolders.push(n.folder);
-    });
-    document.getElementById("graphLegend").innerHTML = usedFolders.map(function (f) {
+    document.getElementById("graphLegend").innerHTML = rootGroups.map(function (f) {
       return '<span class="legend-item"><i class="legend-dot" style="background:' + folderColor(f) + '"></i>' + esc(f) + "</span>";
     }).join("");
   }
 
-  function stepGraph() {
-    if (noteMode !== "graph" || activeSub !== "notas") {
-      graphRaf = null;
-      return;
-    }
+  function tickGraphPhysics(alpha) {
+    var count = graphNodes.length;
+    if (!count) return;
 
-    var wrap = graphCanvas.parentElement;
-    var w = wrap.clientWidth || 600;
-    var h = wrap.clientHeight || 420;
-    var dpr = window.devicePixelRatio || 1;
-    if (graphCanvas.width !== Math.round(w * dpr) || graphCanvas.height !== Math.round(h * dpr)) {
-      graphCanvas.width = Math.round(w * dpr);
-      graphCanvas.height = Math.round(h * dpr);
-    }
+    var repStrength = 3400;
+    var minDistSq = 36 * 36;
+    var maxForce = 18;
+    var gravity = 0.014;
 
-    var nodeMap = {};
-    graphNodes.forEach(function (n) { nodeMap[n.id] = n; });
-
-    for (var i = 0; i < graphNodes.length; i++) {
+    for (var i = 0; i < count; i++) {
       var a = graphNodes[i];
-      a.vx += (w / 2 - a.x) * 0.004;
-      a.vy += (h / 2 - a.y) * 0.004;
+      a.vx += -a.x * gravity * alpha;
+      a.vy += -a.y * gravity * alpha;
 
-      for (var j = i + 1; j < graphNodes.length; j++) {
+      for (var j = i + 1; j < count; j++) {
         var b = graphNodes[j];
         var dx = b.x - a.x;
         var dy = b.y - a.y;
-        var dist2 = dx * dx + dy * dy + 1;
-        var dist = Math.sqrt(dist2);
-        var rep = 2200 / dist2;
+        var d2 = dx * dx + dy * dy;
+        if (d2 > 680 * 680) continue;
+        if (d2 < 0.01) {
+          dx = (i % 2 === 0 ? 1 : -1) * 0.5;
+          dy = (j % 2 === 0 ? 1 : -1) * 0.5;
+          d2 = 0.5;
+        }
+        var dist = Math.sqrt(d2);
+        var rep = Math.min(maxForce, (repStrength / Math.max(minDistSq, d2))) * alpha;
         var fx = (dx / dist) * rep;
         var fy = (dy / dist) * rep;
         a.vx -= fx;
@@ -2295,38 +2351,69 @@
       }
     }
 
-    graphEdges.forEach(function (e) {
-      var s = nodeMap[e.source];
-      var t = nodeMap[e.target];
-      if (!s || !t) return;
-      var dx = t.x - s.x;
-      var dy = t.y - s.y;
-      var dist = Math.sqrt(dx * dx + dy * dy) || 1;
-      var targetDist = e.kind === "link" ? 115 : 145;
-      var force = (dist - targetDist) * (e.kind === "link" ? 0.018 : 0.008);
-      var fx = (dx / dist) * force;
-      var fy = (dy / dist) * force;
-      s.vx += fx;
-      s.vy += fy;
-      t.vx -= fx;
-      t.vy -= fy;
-    });
+    for (var eIdx = 0; eIdx < graphEdges.length; eIdx++) {
+      var e = graphEdges[eIdx];
+      var s = graphNodeMap[e.source];
+      var t = graphNodeMap[e.target];
+      if (!s || !t) continue;
+      var edx = t.x - s.x;
+      var edy = t.y - s.y;
+      var edist = Math.sqrt(edx * edx + edy * edy) || 1;
+      var targetDist = e.kind === "link" ? 95 : 155;
+      var k = (e.kind === "link" ? 0.045 : 0.012) * alpha;
+      var force = (edist - targetDist) * k;
+      var efx = (edx / edist) * force;
+      var efy = (edy / edist) * force;
+      s.vx += efx;
+      s.vy += efy;
+      t.vx -= efx;
+      t.vy -= efy;
+    }
 
-    graphNodes.forEach(function (n) {
-      if (n === dragNode) return;
-      n.vx *= 0.85;
-      n.vy *= 0.85;
-      n.x = Math.max(28, Math.min(w - 28, n.x + n.vx));
-      n.y = Math.max(28, Math.min(h - 28, n.y + n.vy));
-    });
+    var damping = 0.78;
+    var maxSpeed = 14;
+    for (var kIdx = 0; kIdx < count; kIdx++) {
+      var n = graphNodes[kIdx];
+      if (n === dragNode) {
+        n.vx = 0;
+        n.vy = 0;
+        continue;
+      }
+      n.vx *= damping;
+      n.vy *= damping;
+      var spd = Math.hypot(n.vx, n.vy);
+      if (spd > maxSpeed) {
+        n.vx = (n.vx / spd) * maxSpeed;
+        n.vy = (n.vy / spd) * maxSpeed;
+      }
+      n.x += n.vx;
+      n.y += n.vy;
+    }
+  }
+
+  function drawGraphFrame() {
+    var wrap = graphCanvas.parentElement;
+    if (!wrap) return;
+    var w = wrap.clientWidth || 600;
+    var h = wrap.clientHeight || 420;
+    if (w < 10 || h < 10) return;
+
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var targetW = Math.round(w * dpr);
+    var targetH = Math.round(h * dpr);
+    if (graphCanvas.width !== targetW || graphCanvas.height !== targetH) {
+      graphCanvas.width = targetW;
+      graphCanvas.height = targetH;
+    }
 
     var ctx = graphCanvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
     var isDark = window.CVTheme && window.CVTheme.resolved() === "dark";
+    var bgColor = isDark ? "#0B1713" : "#F3F5F4";
     var textColor = isDark ? "#ECF3EF" : "#111827";
-    var lineBase = isDark ? "rgba(151,174,163,0.34)" : "rgba(107,114,128,0.32)";
+    var lineBase = isDark ? "rgba(151,174,163,0.26)" : "rgba(107,114,128,0.28)";
     var activeStroke = isDark ? "#6EE7B7" : "#2A5C43";
 
     var neighbors = {};
@@ -2338,27 +2425,44 @@
       });
     }
 
-    graphEdges.forEach(function (e) {
-      var s = nodeMap[e.source];
-      var t = nodeMap[e.target];
-      if (!s || !t) return;
+    /* Aplica transformação de câmera (pan + zoom) */
+    ctx.save();
+    ctx.translate(w / 2, h / 2);
+    ctx.scale(graphCam.zoom, graphCam.zoom);
+    ctx.translate(-graphCam.x, -graphCam.y);
+
+    /* Arestas */
+    for (var i = 0; i < graphEdges.length; i++) {
+      var e = graphEdges[i];
+      var s = graphNodeMap[e.source];
+      var t = graphNodeMap[e.target];
+      if (!s || !t) continue;
       var activeEdge = hoverNode && (s.id === hoverNode.id || t.id === hoverNode.id);
       ctx.beginPath();
-      if (e.kind === "tag") ctx.setLineDash([4, 4]);
+      if (e.kind === "tag") ctx.setLineDash([4 / graphCam.zoom, 4 / graphCam.zoom]);
       else ctx.setLineDash([]);
       ctx.strokeStyle = activeEdge ? activeStroke : lineBase;
-      ctx.lineWidth = activeEdge ? 2.2 : 1.2;
-      ctx.globalAlpha = hoverNode && !activeEdge ? 0.2 : 1;
+      ctx.lineWidth = (activeEdge ? 2 : 1) / graphCam.zoom;
+      ctx.globalAlpha = hoverNode && !activeEdge ? 0.12 : 1;
       ctx.moveTo(s.x, s.y);
       ctx.lineTo(t.x, t.y);
       ctx.stroke();
-    });
+    }
     ctx.setLineDash([]);
 
-    graphNodes.forEach(function (n) {
-      var radius = 7 + Math.min(7, n.degree * 1.4);
+    /* Nós */
+    for (var j = 0; j < graphNodes.length; j++) {
+      var n = graphNodes[j];
+      var radius = 5.5 + Math.min(9, Math.sqrt(n.degree) * 2.6);
       var dimmed = hoverNode && !neighbors[n.id];
-      ctx.globalAlpha = dimmed ? 0.25 : 1;
+      ctx.globalAlpha = dimmed ? 0.18 : 1;
+
+      if (n.id === activeNoteId || n === hoverNode) {
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, radius + 4.5 / graphCam.zoom, 0, Math.PI * 2);
+        ctx.fillStyle = isDark ? "rgba(110,231,183,0.22)" : "rgba(42,92,67,0.18)";
+        ctx.fill();
+      }
 
       ctx.beginPath();
       ctx.arc(n.x, n.y, radius, 0, Math.PI * 2);
@@ -2366,25 +2470,96 @@
       ctx.fill();
 
       if (n.id === activeNoteId || n === hoverNode) {
-        ctx.lineWidth = 2.5;
+        ctx.lineWidth = 2 / graphCam.zoom;
         ctx.strokeStyle = activeStroke;
         ctx.stroke();
       }
+    }
 
-      ctx.font = (n === hoverNode ? "700 " : "600 ") + "12px 'Plus Jakarta Sans', system-ui, sans-serif";
-      ctx.textAlign = "center";
+    /* Rótulos inteligentes estilo Obsidian (LOD por zoom + prioridade para hubs e hover) */
+    var baseLabelOpacity = Math.max(0, Math.min(1, (graphCam.zoom - 0.58) / 0.42));
+    var fontPx = Math.max(9.5, Math.min(13, 11.5)) / graphCam.zoom;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.lineJoin = "round";
+
+    for (var m = 0; m < graphNodes.length; m++) {
+      var nd = graphNodes[m];
+      var isFocus = nd === hoverNode || nd.id === activeNoteId;
+      var isNeighbor = hoverNode && neighbors[nd.id];
+      var isHub = nd.degree >= 4;
+
+      var alphaLbl = 0;
+      if (hoverNode) {
+        if (isFocus || isNeighbor) alphaLbl = 1;
+      } else {
+        if (isFocus) alphaLbl = 1;
+        else if (isHub) alphaLbl = Math.max(0.88, baseLabelOpacity);
+        else alphaLbl = baseLabelOpacity;
+      }
+      if (alphaLbl <= 0.04) continue;
+
+      var rNd = 5.5 + Math.min(9, Math.sqrt(nd.degree) * 2.6);
+      var label = nd.title.length > 26 ? nd.title.slice(0, 25) + "…" : nd.title;
+      var ly = nd.y + rNd + 4 / graphCam.zoom;
+
+      ctx.globalAlpha = alphaLbl;
+      ctx.font = (isFocus || isHub ? "700 " : "500 ") + fontPx + "px 'Plus Jakarta Sans', system-ui, sans-serif";
+      ctx.lineWidth = 3 / graphCam.zoom;
+      ctx.strokeStyle = bgColor;
+      ctx.strokeText(label, nd.x, ly);
       ctx.fillStyle = textColor;
-      ctx.fillText(n.title.slice(0, 24), n.x, n.y + radius + 14);
-    });
-    ctx.globalAlpha = 1;
+      ctx.fillText(label, nd.x, ly);
+    }
 
-    graphRaf = requestAnimationFrame(stepGraph);
+    ctx.restore();
+    ctx.globalAlpha = 1;
   }
 
-  function initGraphSimulation() {
-    buildGraphData();
-    if (graphRaf) cancelAnimationFrame(graphRaf);
-    graphRaf = requestAnimationFrame(stepGraph);
+  function stepGraph() {
+    if (noteMode !== "graph" || activeSub !== "notas") {
+      graphRaf = null;
+      return;
+    }
+
+    if (graphAlpha > 0.003 || dragNode) {
+      tickGraphPhysics(Math.max(graphAlpha, dragNode ? 0.14 : 0));
+      if (!dragNode) graphAlpha *= 0.96;
+      drawGraphFrame();
+      graphRaf = requestAnimationFrame(stepGraph);
+    } else {
+      graphAlpha = 0;
+      drawGraphFrame();
+      graphRaf = null;
+    }
+  }
+
+  function wakeGraph(energy) {
+    if (energy !== undefined) graphAlpha = Math.max(graphAlpha, energy);
+    if (!graphRaf && noteMode === "graph" && activeSub === "notas") {
+      graphRaf = requestAnimationFrame(stepGraph);
+    } else if (noteMode === "graph" && activeSub === "notas") {
+      drawGraphFrame();
+    }
+  }
+
+  function initGraphSimulation(forceReheat) {
+    buildGraphData(!forceReheat && graphNodes.length === notas.length);
+    /* Pré-aquecimento síncrono para abrir já organizado e sem explosão/flicker */
+    if (forceReheat || graphAlpha === 0) {
+      var warmAlpha = 1;
+      for (var t = 0; t < 130; t++) {
+        tickGraphPhysics(warmAlpha);
+        warmAlpha *= 0.97;
+      }
+      fitGraphToView();
+      graphAlpha = 0.08;
+    }
+    if (graphRaf) {
+      cancelAnimationFrame(graphRaf);
+      graphRaf = null;
+    }
+    wakeGraph(graphAlpha);
   }
 
   function canvasCoords(ev) {
@@ -2392,60 +2567,157 @@
     return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
   }
 
-  function hitNode(x, y) {
+  function hitNode(sx, sy) {
+    var pt = screenToWorld(sx, sy);
+    var pad = 8 / graphCam.zoom;
     for (var i = graphNodes.length - 1; i >= 0; i--) {
       var n = graphNodes[i];
-      var r = 14 + Math.min(7, n.degree * 1.4);
-      if (Math.hypot(x - n.x, y - n.y) <= r) return n;
+      var r = 5.5 + Math.min(9, Math.sqrt(n.degree) * 2.6) + pad;
+      if (Math.hypot(pt.x - n.x, pt.y - n.y) <= r) return n;
     }
     return null;
   }
 
+  function zoomAt(sx, sy, factor) {
+    var before = screenToWorld(sx, sy);
+    graphCam.zoom = Math.max(0.22, Math.min(3.2, graphCam.zoom * factor));
+    var after = screenToWorld(sx, sy);
+    graphCam.x += before.x - after.x;
+    graphCam.y += before.y - after.y;
+    drawGraphFrame();
+  }
+
+  graphCanvas.addEventListener("wheel", function (ev) {
+    ev.preventDefault();
+    var pt = canvasCoords(ev);
+    var factor = ev.deltaY < 0 ? 1.14 : 1 / 1.14;
+    zoomAt(pt.x, pt.y, factor);
+  }, { passive: false });
+
   graphCanvas.addEventListener("pointerdown", function (ev) {
     var pt = canvasCoords(ev);
+    activePointers[ev.pointerId] = pt;
+    var ids = Object.keys(activePointers);
+    if (ids.length === 2) {
+      var p1 = activePointers[ids[0]], p2 = activePointers[ids[1]];
+      pinchStartDist = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1;
+      pinchStartZoom = graphCam.zoom;
+      dragNode = null;
+      panActive = false;
+      return;
+    }
+
     dragStartX = pt.x;
     dragStartY = pt.y;
     dragMoved = false;
     dragNode = hitNode(pt.x, pt.y);
-    if (dragNode) graphCanvas.setPointerCapture(ev.pointerId);
+    if (dragNode) {
+      panActive = false;
+      graphCanvas.setPointerCapture(ev.pointerId);
+      wakeGraph(0.22);
+    } else {
+      panActive = true;
+      panStartX = pt.x;
+      panStartY = pt.y;
+      panCamStartX = graphCam.x;
+      panCamStartY = graphCam.y;
+      graphCanvas.setPointerCapture(ev.pointerId);
+      graphCanvas.style.cursor = "grabbing";
+    }
   });
 
   graphCanvas.addEventListener("pointermove", function (ev) {
     var pt = canvasCoords(ev);
+    if (activePointers[ev.pointerId]) activePointers[ev.pointerId] = pt;
+    var ids = Object.keys(activePointers);
+    if (ids.length === 2 && pinchStartDist > 0) {
+      var p1 = activePointers[ids[0]], p2 = activePointers[ids[1]];
+      var dist = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1;
+      graphCam.zoom = Math.max(0.22, Math.min(3.2, pinchStartZoom * (dist / pinchStartDist)));
+      drawGraphFrame();
+      return;
+    }
+
     if (dragNode) {
       if (Math.hypot(pt.x - dragStartX, pt.y - dragStartY) > 4) dragMoved = true;
-      dragNode.x = pt.x;
-      dragNode.y = pt.y;
+      var wpt = screenToWorld(pt.x, pt.y);
+      dragNode.x = wpt.x;
+      dragNode.y = wpt.y;
       dragNode.vx = 0;
       dragNode.vy = 0;
+      wakeGraph(0.18);
+    } else if (panActive) {
+      if (Math.hypot(pt.x - panStartX, pt.y - panStartY) > 3) dragMoved = true;
+      graphCam.x = panCamStartX - (pt.x - panStartX) / graphCam.zoom;
+      graphCam.y = panCamStartY - (pt.y - panStartY) / graphCam.zoom;
+      drawGraphFrame();
     } else {
-      hoverNode = hitNode(pt.x, pt.y);
-      graphCanvas.style.cursor = hoverNode ? "pointer" : "grab";
+      var nextHover = hitNode(pt.x, pt.y);
+      if (nextHover !== hoverNode) {
+        hoverNode = nextHover;
+        graphCanvas.style.cursor = hoverNode ? "pointer" : "grab";
+        drawGraphFrame();
+      }
     }
   });
 
   graphCanvas.addEventListener("pointerup", function (ev) {
+    delete activePointers[ev.pointerId];
     if (dragNode && !dragMoved) {
       openNoteById(dragNode.id);
       setNoteMode("edit");
     }
     dragNode = null;
+    panActive = false;
+    graphCanvas.style.cursor = hoverNode ? "pointer" : "grab";
     try { graphCanvas.releasePointerCapture(ev.pointerId); } catch (e) {}
   });
 
-  graphCanvas.addEventListener("pointerleave", function () {
-    if (!dragNode) hoverNode = null;
+  graphCanvas.addEventListener("pointercancel", function (ev) {
+    delete activePointers[ev.pointerId];
+    dragNode = null;
+    panActive = false;
   });
 
-  document.getElementById("chkGraphTags").addEventListener("change", initGraphSimulation);
+  graphCanvas.addEventListener("pointerleave", function () {
+    if (!dragNode && !panActive && hoverNode) {
+      hoverNode = null;
+      drawGraphFrame();
+    }
+  });
+
+  document.getElementById("chkGraphTags").addEventListener("change", function () { initGraphSimulation(true); });
   document.getElementById("btnResetGraph").addEventListener("click", function () {
     graphNodes = [];
-    initGraphSimulation();
+    initGraphSimulation(true);
   });
+
+  function doFitGraph() {
+    fitGraphToView();
+    drawGraphFrame();
+  }
+  document.getElementById("btnFitGraph").addEventListener("click", doFitGraph);
+  document.getElementById("btnGraphFitFab").addEventListener("click", doFitGraph);
+  document.getElementById("btnGraphZoomIn").addEventListener("click", function () {
+    var wrap = graphCanvas.parentElement;
+    zoomAt((wrap.clientWidth || 600) / 2, (wrap.clientHeight || 420) / 2, 1.25);
+  });
+  document.getElementById("btnGraphZoomOut").addEventListener("click", function () {
+    var wrap = graphCanvas.parentElement;
+    zoomAt((wrap.clientWidth || 600) / 2, (wrap.clientHeight || 420) / 2, 1 / 1.25);
+  });
+
+  if (typeof ResizeObserver !== "undefined" && graphCanvas && graphCanvas.parentElement) {
+    new ResizeObserver(function () {
+      if (activeSub === "notas" && noteMode === "graph") {
+        drawGraphFrame();
+      }
+    }).observe(graphCanvas.parentElement);
+  }
 
   window.addEventListener("resize", function () {
     if (activeSub === "notas") {
-      if (noteMode === "graph") buildGraphData();
+      if (noteMode === "graph") drawGraphFrame();
       else renderLocalGraph();
     }
   });
