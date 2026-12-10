@@ -2476,40 +2476,34 @@
       }
     }
 
-    /* Rótulos inteligentes estilo Obsidian (LOD por zoom + prioridade para hubs e hover) */
-    var baseLabelOpacity = Math.max(0, Math.min(1, (graphCam.zoom - 0.58) / 0.42));
-    var fontPx = Math.max(9.5, Math.min(13, 11.5)) / graphCam.zoom;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "top";
-    ctx.lineJoin = "round";
+    /* Rótulo limpo exibido SOMENTE ao passar o mouse sobre o nó */
+    if (hoverNode) {
+      var rHov = 5.5 + Math.min(9, Math.sqrt(hoverNode.degree) * 2.6);
+      var fontPx = 12 / graphCam.zoom;
+      var label = hoverNode.title || "Sem título";
+      ctx.font = "700 " + fontPx + "px 'Plus Jakarta Sans', system-ui, sans-serif";
+      var tw = ctx.measureText(label).width;
+      var padX = 9 / graphCam.zoom;
+      var padY = 5 / graphCam.zoom;
+      var boxW = tw + padX * 2;
+      var boxH = fontPx + padY * 2;
+      var bx = hoverNode.x - boxW / 2;
+      var by = hoverNode.y + rHov + 6 / graphCam.zoom;
+      var rad = 8 / graphCam.zoom;
 
-    for (var m = 0; m < graphNodes.length; m++) {
-      var nd = graphNodes[m];
-      var isFocus = nd === hoverNode || nd.id === activeNoteId;
-      var isNeighbor = hoverNode && neighbors[nd.id];
-      var isHub = nd.degree >= 4;
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, boxW, boxH, rad);
+      ctx.fillStyle = isDark ? "rgba(18, 35, 28, 0.94)" : "rgba(255, 255, 255, 0.96)";
+      ctx.fill();
+      ctx.lineWidth = 1.2 / graphCam.zoom;
+      ctx.strokeStyle = activeStroke;
+      ctx.stroke();
 
-      var alphaLbl = 0;
-      if (hoverNode) {
-        if (isFocus || isNeighbor) alphaLbl = 1;
-      } else {
-        if (isFocus) alphaLbl = 1;
-        else if (isHub) alphaLbl = Math.max(0.88, baseLabelOpacity);
-        else alphaLbl = baseLabelOpacity;
-      }
-      if (alphaLbl <= 0.04) continue;
-
-      var rNd = 5.5 + Math.min(9, Math.sqrt(nd.degree) * 2.6);
-      var label = nd.title.length > 26 ? nd.title.slice(0, 25) + "…" : nd.title;
-      var ly = nd.y + rNd + 4 / graphCam.zoom;
-
-      ctx.globalAlpha = alphaLbl;
-      ctx.font = (isFocus || isHub ? "700 " : "500 ") + fontPx + "px 'Plus Jakarta Sans', system-ui, sans-serif";
-      ctx.lineWidth = 3 / graphCam.zoom;
-      ctx.strokeStyle = bgColor;
-      ctx.strokeText(label, nd.x, ly);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
       ctx.fillStyle = textColor;
-      ctx.fillText(label, nd.x, ly);
+      ctx.fillText(label, hoverNode.x, by + boxH / 2);
     }
 
     ctx.restore();

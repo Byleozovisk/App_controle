@@ -1,4 +1,4 @@
-const CACHE_NAME = "controle-vida-v24";
+const CACHE_NAME = "controle-vida-v25";
 const APP_ASSETS = [
   "./",
   "./index.html",
