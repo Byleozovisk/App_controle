@@ -2629,3 +2629,154 @@ body.view-notas .graph-canvas-wrap {
   background: rgba(110, 231, 183, 0.15);
   box-shadow: inset 0 0 0 1.5px rgba(110, 231, 183, 0.65);
 }
+
+
+/* ==========================================================================
+   GOOGLE DRIVE SYNC UI, SUBPASTAS ANINHADAS E IMAGENS EMBED
+   ========================================================================== */
+.obs-drive-btn {
+  margin-left: auto;
+  margin-bottom: 5px;
+  padding: 5px 12px !important;
+  font-size: 12px !important;
+  flex: none;
+}
+
+.sdot.ok,
+.obs-drive-btn.ok .sdot { background: var(--green); }
+.sdot.busy,
+.obs-drive-btn.busy .sdot { background: var(--cyan, #6EE7B7); animation: obsPulseDot 1s infinite; }
+.sdot.dirty,
+.obs-drive-btn.dirty .sdot { background: var(--amber); }
+.sdot.err,
+.obs-drive-btn.err .sdot { background: var(--red); }
+
+@keyframes obsPulseDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.85); }
+}
+
+.obs-root-files {
+  margin-bottom: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+}
+
+.obs-folder-node.depth-1 .obs-folder-children,
+.obs-folder-node.depth-2 .obs-folder-children,
+.obs-folder-node.depth-3 .obs-folder-children {
+  margin-left: 11px;
+  padding-left: 7px;
+}
+
+.obs-img-embed {
+  display: block;
+  margin: 12px 0;
+}
+
+.obs-img-embed img {
+  max-width: 100%;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+
+.obs-img-missing {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: var(--surface-alt);
+  border: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* Modal Sincronização Google Drive (idêntico ao padrão Trabalho/Financeiro) */
+.ov {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  background: rgba(15, 36, 29, 0.56);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.dlg {
+  width: 100%;
+  max-width: 500px;
+  max-height: 92dvh;
+  overflow: auto;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  padding: 24px;
+  box-shadow: 0 24px 60px rgba(15, 36, 29, 0.30);
+}
+
+.dlg h2 {
+  margin: 0 0 12px;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.fld {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+
+.fld label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fld input {
+  width: 100%;
+  padding: 10px 12px;
+  font-size: 14px;
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.sy-stat {
+  padding: 10px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-alt);
+  font-size: 13px;
+  margin-bottom: 12px;
+  line-height: 1.4;
+}
+
+.sy-stat.ok {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.sy-stat.err {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+.sy-steps {
+  margin: 8px 0 12px;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.sy-steps li {
+  margin-bottom: 4px;
+}

@@ -2,9 +2,8 @@
   "use strict";
 
   var METAS_KEY = "metas-pessoais-v1";
-  var NOTAS_KEY = "notas-diarias-v1";
-  var FOLDERS_KEY = "notas-pastas-v1";
-  var DEFAULT_FOLDERS = ["Geral", "Trabalho", "Financeiro", "Saúde", "Estudos"];
+  var DRIVE_CFG_KEY = "notas-drive-sync-cfg-v1";
+  var DRIVE_ROOT_FOLDER_ID = "1Zt7yi8W7zl4sHOEoj4OEUKEZZ0gpQpGY";
   var FOLDER_COLORS = ["#2A5C43", "#7C5CFA", "#E08A2E", "#0a5ad6", "#DC4C4C", "#0D9488", "#6D28D9", "#122B22"];
 
   function loadJson(key, fallback) {
@@ -50,70 +49,34 @@
     return "Atualizado " + dd + "/" + mm + " " + hh + ":" + mi;
   }
 
-  /* ===== ESTADO ===== */
+  /* ===== ESTADO (Notas em memória, banco de dados direto no Google Drive — sem localStorage) ===== */
   var metas = loadJson(METAS_KEY, []);
-  var folders = loadJson(FOLDERS_KEY, null);
-  if (!folders || !folders.length) {
-    folders = DEFAULT_FOLDERS.slice();
-    saveJson(FOLDERS_KEY, folders);
-  }
+  var folders = [];
+  var notas = [];
+  var driveImages = {};
 
-  var notas = loadJson(NOTAS_KEY, null);
-  if (!notas) {
-    var now = Date.now();
-    notas = [
-      {
-        id: "n_welcome",
-        titulo: "Mapa Central",
-        folder: "Geral",
-        fixada: true,
-        criadoEm: now - 3000,
-        atualizadoEm: now - 3000,
-        texto: "# Bem-vindo ao seu Segundo Cérebro\n\n> [!tip] Dica rápida: use `Ctrl+K` para alternar entre notas ou digite `[[` para conectar ideias.\n\nAqui você organiza conhecimento com ==destaques==, **negrito**, `código` e `#tags`.\n\n## Próximos passos\n- [ ] Revisar [[Plano da Semana]]\n- [ ] Acompanhar [[Rotina de Saúde]]\n- [x] Estruturar [[Controle Financeiro]]\n\n#sistema #foco"
-      },
-      {
-        id: "n_semana",
-        titulo: "Plano da Semana",
-        folder: "Trabalho",
-        fixada: false,
-        criadoEm: now - 2000,
-        atualizadoEm: now - 2000,
-        texto: "## Prioridades de Trabalho\n\n- [ ] Revisar metas de eficiência\n- [ ] Organizar retornos pendentes\n\nConectado com [[Mapa Central]] e [[Controle Financeiro]].\n\n#foco #trabalho"
-      },
-      {
-        id: "n_saude",
-        titulo: "Rotina de Saúde",
-        folder: "Saúde",
-        fixada: false,
-        criadoEm: now - 1000,
-        atualizadoEm: now - 1000,
-        texto: "## Hábitos Diários\n\n- [ ] Bater meta de água\n- [ ] Registrar refeições no diário\n\nVeja também [[Mapa Central]].\n\n#saude #rotina"
-      },
-      {
-        id: "n_fin",
-        titulo: "Controle Financeiro",
-        folder: "Financeiro",
-        fixada: false,
-        criadoEm: now,
-        atualizadoEm: now,
-        texto: "## Aportes & Orçamento\n\n- [ ] Conferir previsão dia a dia\n- [ ] Separar aporte mensal\n\nLigado ao [[Mapa Central]] e [[Plano da Semana]].\n\n#financas #foco"
-      }
-    ];
-    saveJson(NOTAS_KEY, notas);
-  } else {
-    notas.forEach(function (n) {
-      if (!n.folder) n.folder = n.tag && folders.indexOf(n.tag) !== -1 ? n.tag : "Geral";
-      if (folders.indexOf(n.folder) === -1) folders.push(n.folder);
-    });
-    saveJson(FOLDERS_KEY, folders);
+  var driveCfg = { url: "", token: "", lastSync: 0 };
+  try {
+    var savedDr = JSON.parse(localStorage.getItem(DRIVE_CFG_KEY) || "null");
+    if (savedDr && typeof savedDr === "object") {
+      driveCfg = {
+        url: String(savedDr.url || ""),
+        token: String(savedDr.token || ""),
+        lastSync: Number(savedDr.lastSync) || 0
+      };
+    }
+  } catch (e) {}
+
+  function saveDriveCfg() {
+    try { localStorage.setItem(DRIVE_CFG_KEY, JSON.stringify(driveCfg)); } catch (e) {}
   }
 
   var activeSub = "metas";
-  var activeFolder = "Geral";
-  var activeNoteId = notas.length ? notas[0].id : null;
-  var openTabIds = activeNoteId ? [activeNoteId] : [];
-  var navHistory = activeNoteId ? [activeNoteId] : [];
-  var navIndex = activeNoteId ? 0 : -1;
+  var activeFolder = "";
+  var activeNoteId = null;
+  var openTabIds = [];
+  var navHistory = [];
+  var navIndex = -1;
   var collapsedFolders = {};
   var expTab = "files";
   var noteMode = "edit";
@@ -253,11 +216,45 @@
     renderMetas();
   });
 
-  /* ===== NOTAS ESTILO OBSIDIAN × V22 ===== */
+  /* ===== NOTAS ESTILO OBSIDIAN × V22 (COM SUBPASTAS ANINHADAS + GOOGLE DRIVE) ===== */
+  function rootFolderName(path) {
+    if (!path) return "";
+    return String(path).split("/")[0];
+  }
+
   function folderColor(name) {
-    var idx = folders.indexOf(name);
+    var root = rootFolderName(name);
+    if (!root) return FOLDER_COLORS[0];
+    var roots = [];
+    folders.forEach(function (f) {
+      var r = rootFolderName(f);
+      if (r && roots.indexOf(r) === -1) roots.push(r);
+    });
+    var idx = roots.indexOf(root);
     if (idx < 0) idx = 0;
     return FOLDER_COLORS[idx % FOLDER_COLORS.length];
+  }
+
+  function ensureFolderInList(path) {
+    var clean = String(path || "").replace(/^\/+|\/+$/g, "");
+    if (!clean) return "";
+    var parts = clean.split("/");
+    var acc = "";
+    parts.forEach(function (p) {
+      acc = acc ? acc + "/" + p : p;
+      if (folders.indexOf(acc) === -1) folders.push(acc);
+    });
+    return clean;
+  }
+
+  function expandFolderAncestors(path) {
+    if (!path) return;
+    var parts = String(path).split("/");
+    var acc = "";
+    parts.forEach(function (p) {
+      acc = acc ? acc + "/" + p : p;
+      collapsedFolders[acc] = false;
+    });
   }
 
   function extractWikiLinks(text) {
@@ -350,13 +347,10 @@
       openNoteById(existing.id);
       return;
     }
-    var targetFolder = folderOverride || activeFolder || "Geral";
-    if (folders.indexOf(targetFolder) === -1) {
-      folders.push(targetFolder);
-      saveJson(FOLDERS_KEY, folders);
-    }
+    var targetFolder = folderOverride !== undefined ? ensureFolderInList(folderOverride) : ensureFolderInList(activeFolder);
     var newNote = {
       id: uid("n_"),
+      driveId: "",
       titulo: title.trim(),
       folder: targetFolder,
       fixada: false,
@@ -365,20 +359,17 @@
       texto: "# " + title.trim() + "\n\n"
     };
     notas.unshift(newNote);
-    saveJson(NOTAS_KEY, notas);
-    collapsedFolders[targetFolder] = false;
+    expandFolderAncestors(targetFolder);
     openNoteById(newNote.id);
+    driveSaveNote(newNote);
   }
 
   function createNewNote(defaultTitle, folderOverride) {
-    var targetFolder = folderOverride || activeFolder || "Geral";
-    if (folders.indexOf(targetFolder) === -1) {
-      folders.push(targetFolder);
-      saveJson(FOLDERS_KEY, folders);
-    }
+    var targetFolder = folderOverride !== undefined ? ensureFolderInList(folderOverride) : ensureFolderInList(activeFolder);
     var baseTitle = defaultTitle || ("Nova Nota " + (notas.length + 1));
     var n = {
       id: uid("n_"),
+      driveId: "",
       titulo: baseTitle,
       folder: targetFolder,
       fixada: false,
@@ -387,10 +378,10 @@
       texto: ""
     };
     notas.unshift(n);
-    saveJson(NOTAS_KEY, notas);
-    collapsedFolders[targetFolder] = false;
+    expandFolderAncestors(targetFolder);
     openNoteById(n.id);
     if (noteMode !== "edit") setNoteMode("edit");
+    scheduleDriveSave(n);
     var titleEl = document.getElementById("noteTitleInput");
     if (titleEl) {
       titleEl.focus();
@@ -409,12 +400,10 @@
       openNoteById(existing.id);
       return;
     }
-    if (folders.indexOf("Diário") === -1) {
-      folders.push("Diário");
-      saveJson(FOLDERS_KEY, folders);
-    }
+    ensureFolderInList("Diário");
     var n = {
       id: uid("n_"),
+      driveId: "",
       titulo: title,
       folder: "Diário",
       fixada: false,
@@ -423,9 +412,9 @@
       texto: "# Diário — " + dd + "/" + mm + "/" + yyyy + "\n\n## Prioridades de hoje\n- [ ] \n\n## Notas rápidas\n- \n\n#diario"
     };
     notas.unshift(n);
-    saveJson(NOTAS_KEY, notas);
-    collapsedFolders["Diário"] = false;
+    expandFolderAncestors("Diário");
     openNoteById(n.id);
+    driveSaveNote(n);
   }
 
   function applyPanelLayout() {
@@ -462,9 +451,21 @@
 
     var sel = document.getElementById("noteFolderSelect");
     if (sel) {
-      sel.innerHTML = folders.map(function (f) {
+      var opts = '<option value="">Raiz (Notas)</option>';
+      opts += folders.map(function (f) {
         return '<option value="' + esc(f) + '">' + esc(f) + "</option>";
       }).join("");
+      sel.innerHTML = opts;
+    }
+
+    if (!notas.length && !folders.length) {
+      treeEl.innerHTML =
+        '<div class="obs-tree-empty" style="padding:14px 10px">' +
+        (driveCfg.url
+          ? "Nenhuma nota encontrada na pasta do Drive."
+          : "Conecte o Google Drive no topo para carregar suas pastas e arquivos.") +
+        "</div>";
+      return;
     }
 
     var html = "";
@@ -485,41 +486,84 @@
       html += "</div>";
     }
 
-    /* Pastas expansíveis com notas aninhadas (ordem manual preservada para Drag & Drop) */
-    html += folders.map(function (folderName) {
-      var children = notas.filter(function (n) { return (n.folder || "Geral") === folderName; });
-      var isCollapsed = !!collapsedFolders[folderName];
-      var canDel = folderName !== "Geral";
+    /* Constrói árvore recursiva de subpastas aninhadas */
+    var rootNode = { name: "", path: "", childrenMap: {}, childrenOrder: [], notes: [] };
 
+    function ensureTreeNode(path) {
+      if (!path) return rootNode;
+      var parts = String(path).split("/");
+      var cur = rootNode;
+      var acc = "";
+      parts.forEach(function (part) {
+        acc = acc ? acc + "/" + part : part;
+        if (!cur.childrenMap[part]) {
+          var next = { name: part, path: acc, childrenMap: {}, childrenOrder: [], notes: [] };
+          cur.childrenMap[part] = next;
+          cur.childrenOrder.push(next);
+        }
+        cur = cur.childrenMap[part];
+      });
+      return cur;
+    }
+
+    folders.forEach(function (f) { ensureTreeNode(f); });
+    notas.forEach(function (n) {
+      var node = ensureTreeNode(n.folder || "");
+      node.notes.push(n);
+    });
+
+    function countRecursiveNotes(node) {
+      var total = node.notes.length;
+      node.childrenOrder.forEach(function (c) { total += countRecursiveNotes(c); });
+      return total;
+    }
+
+    function renderFileButton(n, folderPath) {
       return (
-        '<div class="obs-folder-node ' + (isCollapsed ? "collapsed" : "") + '" data-folder-node="' + esc(folderName) + '">' +
-          '<div class="obs-folder-row" draggable="true" data-drag-folder="' + esc(folderName) + '">' +
-            '<button type="button" class="obs-folder-toggle" data-toggle-folder="' + esc(folderName) + '">' +
+        '<button type="button" draggable="true" class="obs-tree-file ' + (n.id === activeNoteId ? "active" : "") + '" data-note-id="' + esc(n.id) + '" data-file-folder="' + esc(folderPath) + '">' +
+          '<span class="obs-file-ico">' + (n.fixada ? "📌" : "📄") + "</span>" +
+          '<span class="obs-file-name">' + esc(n.titulo || "Sem título") + "</span>" +
+        "</button>"
+      );
+    }
+
+    function renderFolderBranch(node, depth) {
+      var isCollapsed = !!collapsedFolders[node.path];
+      var totalCount = countRecursiveNotes(node);
+      var hasChildren = node.childrenOrder.length > 0 || node.notes.length > 0;
+      return (
+        '<div class="obs-folder-node depth-' + Math.min(depth, 4) + (isCollapsed ? " collapsed" : "") + '" data-folder-node="' + esc(node.path) + '">' +
+          '<div class="obs-folder-row" draggable="true" data-drag-folder="' + esc(node.path) + '">' +
+            '<button type="button" class="obs-folder-toggle" data-toggle-folder="' + esc(node.path) + '">' +
               '<span class="obs-chev">' + (isCollapsed ? "▸" : "▾") + "</span>" +
-              '<span class="obs-fdot" style="background:' + folderColor(folderName) + '"></span>' +
-              '<span class="obs-fname">' + esc(folderName) + "</span>" +
-              '<span class="obs-fcnt">' + children.length + "</span>" +
+              '<span class="obs-fdot" style="background:' + folderColor(node.path) + '"></span>' +
+              '<span class="obs-fname" title="' + esc(node.path) + '">' + esc(node.name) + "</span>" +
+              '<span class="obs-fcnt">' + totalCount + "</span>" +
             "</button>" +
             '<div class="obs-folder-acts">' +
-              '<button type="button" class="obs-fmini" data-new-in-folder="' + esc(folderName) + '" title="Nova nota em ' + esc(folderName) + '">+</button>' +
-              (canDel ? '<button type="button" class="obs-fmini del" data-del-folder="' + esc(folderName) + '" title="Excluir pasta">×</button>' : "") +
+              '<button type="button" class="obs-fmini" data-new-in-folder="' + esc(node.path) + '" title="Nova nota em ' + esc(node.name) + '">+</button>' +
+              '<button type="button" class="obs-fmini del" data-del-folder="' + esc(node.path) + '" title="Enviar pasta para lixeira">×</button>' +
             "</div>" +
           "</div>" +
           (isCollapsed ? "" :
-            '<div class="obs-folder-children" data-drop-folder="' + esc(folderName) + '">' +
-              (children.length
-                ? children.map(function (n) {
-                    return (
-                      '<button type="button" draggable="true" class="obs-tree-file ' + (n.id === activeNoteId ? "active" : "") + '" data-note-id="' + esc(n.id) + '" data-file-folder="' + esc(folderName) + '">' +
-                        '<span class="obs-file-ico">' + (n.fixada ? "📌" : "📄") + "</span>" +
-                        '<span class="obs-file-name">' + esc(n.titulo || "Sem título") + "</span>" +
-                      "</button>"
-                    );
-                  }).join("")
-                : '<div class="obs-tree-empty">Pasta vazia — arraste arquivos aqui</div>') +
+            '<div class="obs-folder-children" data-drop-folder="' + esc(node.path) + '">' +
+              node.childrenOrder.map(function (sub) { return renderFolderBranch(sub, depth + 1); }).join("") +
+              node.notes.map(function (n) { return renderFileButton(n, node.path); }).join("") +
+              (!hasChildren ? '<div class="obs-tree-empty">Pasta vazia</div>' : "") +
             "</div>") +
         "</div>"
       );
+    }
+
+    /* Arquivos na raiz (se houver) */
+    if (rootNode.notes.length) {
+      html += '<div class="obs-root-files" data-drop-folder="">';
+      html += rootNode.notes.map(function (n) { return renderFileButton(n, ""); }).join("");
+      html += "</div>";
+    }
+
+    html += rootNode.childrenOrder.map(function (child) {
+      return renderFolderBranch(child, 0);
     }).join("");
 
     treeEl.innerHTML = html;
@@ -603,6 +647,14 @@
   /* ===== MARKDOWN FORMATTER (COM CALLOUTS, DESTAQUE ==, RISCADO ~~) ===== */
   function formatInlineMarkdown(raw) {
     var html = esc(raw);
+    html = html.replace(/!\[\[([^\]]+)\]\]/g, function (_, inner) {
+      var fname = inner.split("|")[0].trim();
+      var src = resolveDriveImgUrl(fname);
+      if (src) {
+        return '<span class="obs-img-embed"><img src="' + esc(src) + '" alt="' + esc(fname) + '" loading="lazy"></span>';
+      }
+      return '<span class="obs-img-missing">🖼️ ' + esc(fname) + "</span>";
+    });
     html = html.replace(/`([^`]+)`/g, "<code>$1</code>");
     html = html.replace(/==([^=]+)==/g, "<mark>$1</mark>");
     html = html.replace(/~~([^~]+)~~/g, "<del>$1</del>");
@@ -683,8 +735,23 @@
   /* ===== EDITOR OBSIDIAN WYSIWYG (CONVERSÃO VISUAL INSTANTÂNEA DE MARKDOWN) ===== */
   var obsEditor = document.getElementById("obsEditor");
 
+  function resolveDriveImgUrl(filename) {
+    var clean = String(filename || "").trim();
+    var id = driveImages[clean] || driveImages[clean.toLowerCase()];
+    if (!id) return "";
+    return "https://drive.google.com/thumbnail?id=" + encodeURIComponent(id) + "&sz=w1200";
+  }
+
   function formatInlineEditorHtml(raw) {
     var html = esc(raw);
+    html = html.replace(/!\[\[([^\]]+)\]\]/g, function (_, inner) {
+      var fname = inner.split("|")[0].trim();
+      var src = resolveDriveImgUrl(fname);
+      if (src) {
+        return '<span class="obs-img-embed" data-img-name="' + esc(fname) + '" contenteditable="false"><img src="' + esc(src) + '" alt="' + esc(fname) + '" loading="lazy"></span>';
+      }
+      return '<span class="obs-img-missing" data-img-name="' + esc(fname) + '" contenteditable="false">🖼️ ' + esc(fname) + "</span>";
+    });
     html = html.replace(/`([^`]+)`/g, "<code>$1</code>");
     html = html.replace(/==([^=]+)==/g, "<mark>$1</mark>");
     html = html.replace(/~~([^~]+)~~/g, "<del>$1</del>");
@@ -782,6 +849,9 @@
     if (node.nodeType !== 1) return "";
     var tag = node.tagName;
     if (tag === "BR") return "";
+    if (node.classList.contains("obs-img-embed") || node.classList.contains("obs-img-missing")) {
+      return "![[" + (node.dataset.imgName || "").trim() + "]]";
+    }
     if (node.classList.contains("obs-wikilink")) {
       return "[[" + (node.dataset.wikiTarget || node.textContent || "").trim() + "]]";
     }
@@ -984,9 +1054,11 @@
     }
 
     if (crumbEl) {
+      var folderParts = note.folder ? String(note.folder).split("/") : ["Notas"];
       crumbEl.innerHTML =
-        '<span class="obs-crumb-folder">' + esc(note.folder || "Geral") + "</span>" +
-        '<span class="obs-crumb-sep">›</span>' +
+        folderParts.map(function (seg) {
+          return '<span class="obs-crumb-folder">' + esc(seg) + '</span><span class="obs-crumb-sep">›</span>';
+        }).join("") +
         '<span class="obs-crumb-file">' + esc(note.titulo || "Sem título") + "</span>";
     }
 
@@ -1048,6 +1120,18 @@
     if (!note) {
       emptyEl.hidden = false;
       activeWrap.hidden = true;
+      var tEl = document.getElementById("obsEmptyTitle");
+      var dEl = document.getElementById("obsEmptyDesc");
+      var cBtn = document.getElementById("btnEmptyConnect");
+      if (driveCfg.url) {
+        if (tEl) tEl.textContent = "Nenhuma nota aberta";
+        if (dEl) dEl.innerHTML = "Selecione um arquivo na árvore à esquerda, use <code>Ctrl+K</code> para buscar ou crie uma nova nota no Drive.";
+        if (cBtn) cBtn.hidden = true;
+      } else {
+        if (tEl) tEl.textContent = "Conecte sua pasta do Google Drive";
+        if (dEl) dEl.innerHTML = "Suas notas vivem diretamente na pasta <b>Notas</b> do Google Drive (sem usar <code>localStorage</code>). Conecte o Apps Script para carregar todas as pastas e arquivos <code>.md</code>.";
+        if (cBtn) cBtn.hidden = false;
+      }
       renderNoteInspectorAndStatus(null);
       return;
     }
@@ -1056,7 +1140,7 @@
     activeWrap.hidden = false;
 
     document.getElementById("noteTitleInput").value = note.titulo;
-    document.getElementById("noteFolderSelect").value = note.folder || "Geral";
+    document.getElementById("noteFolderSelect").value = note.folder || "";
     var pinBtn = document.getElementById("btnPinNote");
     if (pinBtn) {
       pinBtn.classList.toggle("active", !!note.fixada);
@@ -1159,17 +1243,15 @@
   });
 
   document.getElementById("btnNewFolder").addEventListener("click", function () {
-    var name = prompt("Nome da nova pasta:");
+    var hint = activeFolder ? ' (ex.: "' + activeFolder + '/Subpasta")' : "";
+    var name = prompt("Nome da nova pasta no Google Drive" + hint + ":", activeFolder ? activeFolder + "/" : "");
     if (!name) return;
-    name = name.trim();
+    name = ensureFolderInList(name.trim());
     if (!name) return;
-    if (folders.indexOf(name) === -1) {
-      folders.push(name);
-      saveJson(FOLDERS_KEY, folders);
-    }
-    collapsedFolders[name] = false;
+    expandFolderAncestors(name);
     activeFolder = name;
     renderVault();
+    driveCreateFolder(name);
   });
 
   document.getElementById("btnToggleAllFolders").addEventListener("click", function () {
@@ -1188,13 +1270,18 @@
     var delFolder = ev.target.closest("[data-del-folder]");
     if (delFolder) {
       var fname = delFolder.dataset.delFolder;
-      if (!confirm('Remover a pasta "' + fname + '"? As notas irão para "Geral".')) return;
-      notas.forEach(function (n) { if (n.folder === fname) n.folder = "Geral"; });
-      folders = folders.filter(function (f) { return f !== fname; });
-      if (activeFolder === fname) activeFolder = "Geral";
-      saveJson(FOLDERS_KEY, folders);
-      saveJson(NOTAS_KEY, notas);
+      if (!confirm('Enviar a pasta "' + fname + '" e seu conteúdo para a lixeira do Google Drive?')) return;
+      notas = notas.filter(function (n) {
+        return n.folder !== fname && (n.folder || "").indexOf(fname + "/") !== 0;
+      });
+      folders = folders.filter(function (f) {
+        return f !== fname && f.indexOf(fname + "/") !== 0;
+      });
+      if (activeFolder === fname || activeFolder.indexOf(fname + "/") === 0) activeFolder = "";
+      openTabIds = openTabIds.filter(function (id) { return !!findNoteById(id); });
+      if (activeNoteId && !findNoteById(activeNoteId)) activeNoteId = openTabIds[0] || null;
       renderVault();
+      driveDeleteFolder(fname);
       return;
     }
     var toggle = ev.target.closest("[data-toggle-folder]");
@@ -1295,7 +1382,6 @@
       var toIdx = folders.indexOf(targetName);
       if (toIdx === -1) toIdx = folders.length;
       folders.splice(placeAfter ? toIdx + 1 : toIdx, 0, drag.name);
-      saveJson(FOLDERS_KEY, folders);
       renderVault();
       return;
     }
@@ -1308,19 +1394,20 @@
       var targetFile = ev.target.closest(".obs-tree-file[data-note-id][data-file-folder]");
       if (targetFile && targetFile.dataset.noteId !== drag.id) {
         var targetId = targetFile.dataset.noteId;
-        var targetFolderName = targetFile.dataset.fileFolder || "Geral";
+        var targetFolderName = targetFile.dataset.fileFolder || "";
         var r = targetFile.getBoundingClientRect();
         var after = ev.clientY > r.top + r.height / 2;
         clearTreeDropIndicators();
 
+        var folderChanged = movedNote.folder !== targetFolderName;
         movedNote.folder = targetFolderName;
         notas.splice(movedIdx, 1);
         var tIdx = notas.findIndex(function (n) { return n.id === targetId; });
         if (tIdx === -1) tIdx = notas.length;
         notas.splice(after ? tIdx + 1 : tIdx, 0, movedNote);
-        collapsedFolders[targetFolderName] = false;
-        saveJson(NOTAS_KEY, notas);
+        expandFolderAncestors(targetFolderName);
         renderVault();
+        if (folderChanged) driveSaveNote(movedNote);
         return;
       }
 
@@ -1328,11 +1415,11 @@
       clearTreeDropIndicators();
       if (dropFolderNode) {
         var destFolder = dropFolderNode.dataset.folderNode;
-        if (destFolder) {
+        if (destFolder !== undefined && movedNote.folder !== destFolder) {
           movedNote.folder = destFolder;
-          collapsedFolders[destFolder] = false;
-          saveJson(NOTAS_KEY, notas);
+          expandFolderAncestors(destFolder);
           renderVault();
+          driveSaveNote(movedNote);
         }
       }
     }
@@ -1395,10 +1482,10 @@
     if (!note) return;
     note.titulo = noteTitleInput.value;
     note.atualizadoEm = Date.now();
-    saveJson(NOTAS_KEY, notas);
     renderFileTree();
     renderOpenTabs();
     renderNoteInspectorAndStatus(note);
+    scheduleDriveSave(note);
   });
 
   noteTitleInput.addEventListener("keydown", function (ev) {
@@ -1417,30 +1504,30 @@
     note.folder = ev.target.value;
     activeFolder = note.folder;
     note.atualizadoEm = Date.now();
-    saveJson(NOTAS_KEY, notas);
     renderFileTree();
     renderNoteInspectorAndStatus(note);
+    driveSaveNote(note);
   });
 
   document.getElementById("btnPinNote").addEventListener("click", function () {
     var note = getActiveNote();
     if (!note) return;
     note.fixada = !note.fixada;
-    saveJson(NOTAS_KEY, notas);
     renderVault();
   });
 
   document.getElementById("btnDelNote").addEventListener("click", function () {
     var note = getActiveNote();
     if (!note) return;
-    if (!confirm('Excluir a nota "' + (note.titulo || "Sem título") + '"?')) return;
+    if (!confirm('Enviar a nota "' + (note.titulo || "Sem título") + '" para a lixeira do Google Drive?')) return;
+    var delNote = note;
     var delId = note.id;
     notas = notas.filter(function (n) { return n.id !== delId; });
     openTabIds = openTabIds.filter(function (id) { return id !== delId; });
     activeNoteId = openTabIds[0] || (notas.length ? notas[0].id : null);
     if (activeNoteId && openTabIds.indexOf(activeNoteId) === -1) openTabIds.push(activeNoteId);
-    saveJson(NOTAS_KEY, notas);
     renderVault();
+    driveDeleteNote(delNote);
   });
 
   /* ===== UTILITÁRIOS DE CARET & REGRAS INSTANTÂNEAS DO OBSIDIAN ===== */
@@ -1660,10 +1747,10 @@
     if (!note || !obsEditor) return;
     note.texto = editorDomToMarkdown(obsEditor);
     note.atualizadoEm = Date.now();
-    saveJson(NOTAS_KEY, notas);
     renderMarkdownPreview(note);
     renderNoteInspectorAndStatus(note);
     updateWikiAutocomplete();
+    scheduleDriveSave(note);
   }
 
   /* Barra de Comandos Markdown Rápidos (aplica visualmente na hora!) */
@@ -1929,9 +2016,9 @@
       lines[idx] = lines[idx].replace(/^(\s*-\s*\[)[ xX](\]\s+)/, "$1" + (cb.checked ? "x" : " ") + "$2");
       note.texto = lines.join("\n");
       note.atualizadoEm = Date.now();
-      saveJson(NOTAS_KEY, notas);
       renderLiveEditor(note);
       renderMarkdownPreview(note);
+      scheduleDriveSave(note);
     }
   }
 
@@ -2376,6 +2463,485 @@
     });
   }
 
+  /* ===== SINCRONIZAÇÃO DIRETA COM GOOGLE DRIVE (BANCO DE DADOS SEM LOCALSTORAGE) ===== */
+  function buildDriveAppsScript(customToken) {
+    var tk = (customToken && customToken.trim().length >= 8) ? customToken.trim() : "TROQUE_ESTE_TOKEN_SECRETO";
+    return [
+      "/**",
+      " * Backend Google Apps Script — Cofre de Notas no Google Drive (Controle Vida)",
+      " * Pasta alvo: https://drive.google.com/drive/folders/" + DRIVE_ROOT_FOLDER_ID,
+      " * Como usar:",
+      " * 1. Acesse script.google.com > Novo projeto.",
+      " * 2. Apague o código padrão e cole todo este arquivo.",
+      " * 3. Confira o API_TOKEN (8+ caracteres) e clique em Salvar.",
+      " * 4. Implantar > Nova implantação > Tipo: App da Web",
+      " *    - Executar como: Eu",
+      " *    - Quem pode acessar: Qualquer pessoa",
+      " * 5. Copie a URL (/exec) gerada e cole no modal 'Conectar Drive' da aba Notas.",
+      " */",
+      "",
+      'const ROOT_FOLDER_ID = "' + DRIVE_ROOT_FOLDER_ID + '";',
+      'const API_TOKEN = "' + tk.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '";',
+      'const IGNORED_FOLDERS = [".obsidian", ".trash", "gemini-scribe"];',
+      "",
+      "function isAuthorized(token) {",
+      '  const expected = String(API_TOKEN || "").trim();',
+      '  const provided = String(token || "").trim();',
+      '  if (!expected || expected === "TROQUE_ESTE_TOKEN_SECRETO" || expected.length < 8) return false;',
+      "  if (provided.length !== expected.length) return false;",
+      "  let diff = 0;",
+      "  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ provided.charCodeAt(i);",
+      "  return diff === 0;",
+      "}",
+      "",
+      "function jsonRes(obj) {",
+      "  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);",
+      "}",
+      "",
+      "function doGet() {",
+      '  return jsonRes({ ok: false, error: "Método GET desativado por segurança. Use POST." });',
+      "}",
+      "",
+      "function doPost(e) {",
+      "  const lock = LockService.getScriptLock();",
+      "  try {",
+      "    lock.waitLock(20000);",
+      '    const raw = (e && e.postData && e.postData.contents) || "{}";',
+      "    const body = JSON.parse(raw);",
+      "    if (!isAuthorized(body.token)) {",
+      '      return jsonRes({ ok: false, error: "Token inválido ou não configurado no Code.gs (8+ caracteres)." });',
+      "    }",
+      "    const root = DriveApp.getFolderById(ROOT_FOLDER_ID);",
+      '    const action = body.action || "pull";',
+      "",
+      '    if (action === "pull") {',
+      "      const folders = [];",
+      "      const notes = [];",
+      "      const images = {};",
+      '      scanFolder(root, "", folders, notes, images);',
+      "      return jsonRes({ ok: true, serverTime: Date.now(), folders: folders, notes: notes, images: images });",
+      "    }",
+      "",
+      '    if (action === "saveNote" && body.note) {',
+      "      return jsonRes(handleSaveNote(root, body.note));",
+      "    }",
+      "",
+      '    if (action === "deleteNote" && body.driveId) {',
+      "      DriveApp.getFileById(body.driveId).setTrashed(true);",
+      "      return jsonRes({ ok: true, serverTime: Date.now() });",
+      "    }",
+      "",
+      '    if (action === "createFolder" && body.path) {',
+      "      ensureFolderPath(root, body.path);",
+      "      return jsonRes({ ok: true, serverTime: Date.now() });",
+      "    }",
+      "",
+      '    if (action === "deleteFolder" && body.path) {',
+      "      const dir = findFolderByPath(root, body.path);",
+      "      if (dir && dir.getId() !== root.getId()) dir.setTrashed(true);",
+      "      return jsonRes({ ok: true, serverTime: Date.now() });",
+      "    }",
+      "",
+      '    return jsonRes({ ok: false, error: "Ação desconhecida: " + action });',
+      "  } catch (err) {",
+      "    return jsonRes({ ok: false, error: String(err && err.message ? err.message : err) });",
+      "  } finally {",
+      "    try { lock.releaseLock(); } catch (_) {}",
+      "  }",
+      "}",
+      "",
+      "function scanFolder(dir, relPath, folders, notes, images) {",
+      "  const files = dir.getFiles();",
+      "  while (files.hasNext()) {",
+      "    const f = files.next();",
+      "    if (f.isTrashed()) continue;",
+      "    const name = f.getName();",
+      "    if (/\\.md$/i.test(name)) {",
+      '      const title = name.replace(/\\.md$/i, "");',
+      '      let text = "";',
+      '      try { text = f.getBlob().getDataAsString("UTF-8"); } catch (_) {}',
+      "      notes.push({",
+      "        id: f.getId(),",
+      "        driveId: f.getId(),",
+      "        titulo: title,",
+      "        folder: relPath,",
+      "        fixada: false,",
+      "        criadoEm: f.getDateCreated() ? f.getDateCreated().getTime() : Date.now(),",
+      "        atualizadoEm: f.getLastUpdated() ? f.getLastUpdated().getTime() : Date.now(),",
+      "        texto: text",
+      "      });",
+      "    } else if (/\\.(png|jpe?g|webp|gif)$/i.test(name)) {",
+      "      images[name] = f.getId();",
+      "      images[name.toLowerCase()] = f.getId();",
+      "    }",
+      "  }",
+      "",
+      "  const subs = [];",
+      "  const it = dir.getFolders();",
+      "  while (it.hasNext()) {",
+      "    const sub = it.next();",
+      "    if (sub.isTrashed()) continue;",
+      "    const sName = sub.getName();",
+      "    if (IGNORED_FOLDERS.indexOf(sName) !== -1 || sName.startsWith(\".\")) continue;",
+      "    subs.push(sub);",
+      "  }",
+      '  subs.sort((a, b) => a.getName().localeCompare(b.getName(), "pt-BR", { numeric: true }));',
+      "  subs.forEach(sub => {",
+      '    const nextPath = relPath ? relPath + "/" + sub.getName() : sub.getName();',
+      "    folders.push(nextPath);",
+      "    scanFolder(sub, nextPath, folders, notes, images);",
+      "  });",
+      "}",
+      "",
+      "function ensureFolderPath(root, relPath) {",
+      '  const clean = String(relPath || "").replace(/^\\/+|\\/+$/g, "");',
+      "  if (!clean) return root;",
+      '  const parts = clean.split("/").filter(Boolean);',
+      "  let cur = root;",
+      "  parts.forEach(part => {",
+      "    const it = cur.getFoldersByName(part);",
+      "    let found = null;",
+      "    while (it.hasNext()) { const cand = it.next(); if (!cand.isTrashed()) { found = cand; break; } }",
+      "    cur = found || cur.createFolder(part);",
+      "  });",
+      "  return cur;",
+      "}",
+      "",
+      "function findFolderByPath(root, relPath) {",
+      '  const clean = String(relPath || "").replace(/^\\/+|\\/+$/g, "");',
+      "  if (!clean) return root;",
+      '  const parts = clean.split("/").filter(Boolean);',
+      "  let cur = root;",
+      "  for (let i = 0; i < parts.length; i++) {",
+      "    const it = cur.getFoldersByName(parts[i]);",
+      "    let found = null;",
+      "    while (it.hasNext()) { const cand = it.next(); if (!cand.isTrashed()) { found = cand; break; } }",
+      "    if (!found) return null;",
+      "    cur = found;",
+      "  }",
+      "  return cur;",
+      "}",
+      "",
+      "function handleSaveNote(root, note) {",
+      "  const targetDir = ensureFolderPath(root, note.folder || \"\");",
+      '  const safeTitle = String(note.titulo || "Sem título").trim().replace(/[\\\\/:*?\"<>|]/g, "-") || "Sem título";',
+      '  const fileName = safeTitle + ".md";',
+      '  const content = String(note.texto || "");',
+      "",
+      "  let file = null;",
+      "  if (note.driveId) {",
+      "    try { file = DriveApp.getFileById(note.driveId); if (file.isTrashed()) file = null; } catch (_) { file = null; }",
+      "  }",
+      "",
+      "  if (file) {",
+      "    file.setContent(content);",
+      "    if (file.getName() !== fileName) file.setName(fileName);",
+      "    const parents = file.getParents();",
+      "    let curParentId = parents.hasNext() ? parents.next().getId() : null;",
+      "    if (curParentId !== targetDir.getId()) {",
+      "      file.moveTo(targetDir);",
+      "    }",
+      "  } else {",
+      "    file = targetDir.createFile(fileName, content, MimeType.PLAIN_TEXT);",
+      "  }",
+      "",
+      "  return { ok: true, driveId: file.getId(), serverTime: Date.now() };",
+      "}"
+    ].join("\n");
+  }
+
+  var driveBusy = false;
+  var driveSaveTimers = {};
+  var driveStatusMsg = "Nenhuma pasta do Google Drive conectada.";
+
+  function setDriveSyncUI(kind, lbl, detail) {
+    if (detail) driveStatusMsg = detail;
+    var btn = document.getElementById("btnDriveSync");
+    var txt = document.getElementById("driveSyncLbl");
+    var rDot = document.getElementById("ribbonSyncDot");
+    var rBtn = document.getElementById("btnRibbonSync");
+    var stat = document.getElementById("drStat");
+    if (btn) {
+      btn.className = "sync-btn obs-drive-btn" + (kind ? " " + kind : "");
+      btn.title = "Google Drive: " + lbl;
+    }
+    if (txt) txt.textContent = lbl;
+    if (rDot) rDot.className = "sdot" + (kind ? " " + kind : "");
+    if (rBtn) rBtn.title = "Google Drive: " + lbl;
+    if (stat) {
+      stat.textContent = driveStatusMsg;
+      stat.className = "sy-stat" + (kind === "ok" ? " ok" : kind === "err" ? " err" : "");
+    }
+  }
+
+  function refreshDriveSyncBadge() {
+    if (!driveCfg.url) {
+      setDriveSyncUI("", "Conectar Drive", "Nenhuma pasta do Google Drive conectada.");
+      return;
+    }
+    if (driveCfg.lastSync) {
+      var hm = new Date(driveCfg.lastSync).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+      setDriveSyncUI("ok", "Drive • " + hm, "Sincronizado com Google Drive às " + hm + " (" + notas.length + " notas).");
+    } else {
+      setDriveSyncUI("", "Drive configurado", "Pronto para sincronizar com o Google Drive.");
+    }
+  }
+
+  function validateDriveConfig(u, tk) {
+    var parsed;
+    try { parsed = new URL(u); } catch (e) { return "URL inválida. Cole o link completo https://script.google.com/macros/s/.../exec"; }
+    if (parsed.protocol !== "https:") return "Por segurança, apenas URLs HTTPS são permitidas.";
+    if (!tk || tk.length < 8 || tk === "TROQUE_ESTE_TOKEN_SECRETO") return "Defina um token forte com pelo menos 8 caracteres (igual ao API_TOKEN do Code.gs).";
+    return null;
+  }
+
+  function genDriveToken() {
+    var arr = new Uint8Array(18);
+    (window.crypto || window.msCrypto).getRandomValues(arr);
+    return Array.from(arr, function (b) { return b.toString(16).padStart(2, "0"); }).join("");
+  }
+
+  async function driveApiCall(payload) {
+    if (!driveCfg.url) return null;
+    var err = validateDriveConfig(driveCfg.url, driveCfg.token);
+    if (err) {
+      setDriveSyncUI("err", "Config inválida", err);
+      return null;
+    }
+    var body = Object.assign({ token: driveCfg.token }, payload);
+    var res = await fetch(driveCfg.url, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    var json = await res.json();
+    if (!json || !json.ok) throw new Error((json && json.error) || "Resposta inválida do Apps Script.");
+    return json;
+  }
+
+  async function drivePull() {
+    if (!driveCfg.url || driveBusy) return false;
+    driveBusy = true;
+    setDriveSyncUI("busy", "Carregando Drive...", "Lendo pastas e arquivos .md do Google Drive...");
+    try {
+      var json = await driveApiCall({ action: "pull" });
+      if (!json) return false;
+
+      folders = Array.isArray(json.folders) ? json.folders.slice() : [];
+      driveImages = (json.images && typeof json.images === "object") ? json.images : {};
+      notas = (Array.isArray(json.notes) ? json.notes : []).map(function (n) {
+        return {
+          id: n.driveId || n.id || uid("n_"),
+          driveId: n.driveId || n.id || "",
+          titulo: n.titulo || "Sem título",
+          folder: n.folder || "",
+          fixada: false,
+          criadoEm: Number(n.criadoEm) || Date.now(),
+          atualizadoEm: Number(n.atualizadoEm) || Date.now(),
+          texto: String(n.texto || "")
+        };
+      }).sort(function (a, b) {
+        return a.titulo.localeCompare(b.titulo, "pt-BR", { numeric: true });
+      });
+
+      /* Recolhe subpastas mais profundas na abertura inicial para manter a árvore limpa */
+      folders.forEach(function (f) {
+        if (collapsedFolders[f] === undefined) {
+          collapsedFolders[f] = f.split("/").length > 1;
+        }
+      });
+
+      openTabIds = openTabIds.filter(function (id) { return !!findNoteById(id); });
+      if (!activeNoteId || !findNoteById(activeNoteId)) {
+        activeNoteId = notas.length ? notas[0].id : null;
+      }
+      if (activeNoteId && openTabIds.indexOf(activeNoteId) === -1) {
+        openTabIds.push(activeNoteId);
+      }
+
+      driveCfg.lastSync = Date.now();
+      saveDriveCfg();
+      renderVault();
+      var hm = new Date(driveCfg.lastSync).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+      setDriveSyncUI("ok", "Drive • " + hm, "Carregado do Google Drive às " + hm + " (" + notas.length + " notas, " + folders.length + " pastas).");
+      return true;
+    } catch (err) {
+      setDriveSyncUI("err", "Erro no Drive", "Falha ao ler do Google Drive: " + (err && err.message ? err.message : err));
+      return false;
+    } finally {
+      driveBusy = false;
+    }
+  }
+
+  async function driveSaveNote(note) {
+    if (!note || !driveCfg.url) return false;
+    if (driveSaveTimers[note.id]) {
+      clearTimeout(driveSaveTimers[note.id]);
+      delete driveSaveTimers[note.id];
+    }
+    setDriveSyncUI("busy", "Salvando no Drive...", 'Gravando "' + (note.titulo || "Sem título") + '.md" no Google Drive...');
+    try {
+      var json = await driveApiCall({
+        action: "saveNote",
+        note: {
+          driveId: note.driveId || "",
+          titulo: note.titulo || "Sem título",
+          folder: note.folder || "",
+          texto: note.texto || ""
+        }
+      });
+      if (!json) return false;
+      if (json.driveId && !note.driveId) {
+        var oldId = note.id;
+        note.driveId = json.driveId;
+        note.id = json.driveId;
+        if (activeNoteId === oldId) activeNoteId = note.id;
+        openTabIds = openTabIds.map(function (id) { return id === oldId ? note.id : id; });
+        navHistory = navHistory.map(function (id) { return id === oldId ? note.id : id; });
+        renderFileTree();
+        renderOpenTabs();
+      }
+      driveCfg.lastSync = Date.now();
+      saveDriveCfg();
+      var hm = new Date(driveCfg.lastSync).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+      setDriveSyncUI("ok", "Drive • " + hm, 'Salvo no Google Drive às ' + hm + ".");
+      return true;
+    } catch (err) {
+      setDriveSyncUI("err", "Erro ao salvar", "Falha ao salvar no Drive: " + (err && err.message ? err.message : err));
+      return false;
+    }
+  }
+
+  function scheduleDriveSave(note) {
+    if (!note || !driveCfg.url) return;
+    setDriveSyncUI("dirty", "Alterações pendentes", "Salvamento automático no Google Drive em instantes...");
+    if (driveSaveTimers[note.id]) clearTimeout(driveSaveTimers[note.id]);
+    driveSaveTimers[note.id] = setTimeout(function () {
+      delete driveSaveTimers[note.id];
+      driveSaveNote(note);
+    }, 1200);
+  }
+
+  async function driveDeleteNote(note) {
+    if (!note || !note.driveId || !driveCfg.url) return;
+    setDriveSyncUI("busy", "Movendo p/ lixeira...", "Enviando nota para a lixeira do Google Drive...");
+    try {
+      await driveApiCall({ action: "deleteNote", driveId: note.driveId });
+      driveCfg.lastSync = Date.now();
+      saveDriveCfg();
+      refreshDriveSyncBadge();
+    } catch (err) {
+      setDriveSyncUI("err", "Erro ao excluir", "Falha ao excluir no Drive: " + (err && err.message ? err.message : err));
+    }
+  }
+
+  async function driveCreateFolder(path) {
+    if (!path || !driveCfg.url) return;
+    setDriveSyncUI("busy", "Criando pasta...", 'Criando pasta "' + path + '" no Google Drive...');
+    try {
+      await driveApiCall({ action: "createFolder", path: path });
+      driveCfg.lastSync = Date.now();
+      saveDriveCfg();
+      refreshDriveSyncBadge();
+    } catch (err) {
+      setDriveSyncUI("err", "Erro na pasta", "Falha ao criar pasta no Drive: " + (err && err.message ? err.message : err));
+    }
+  }
+
+  async function driveDeleteFolder(path) {
+    if (!path || !driveCfg.url) return;
+    setDriveSyncUI("busy", "Removendo pasta...", 'Enviando pasta "' + path + '" para a lixeira do Drive...');
+    try {
+      await driveApiCall({ action: "deleteFolder", path: path });
+      driveCfg.lastSync = Date.now();
+      saveDriveCfg();
+      refreshDriveSyncBadge();
+    } catch (err) {
+      setDriveSyncUI("err", "Erro na pasta", "Falha ao excluir pasta no Drive: " + (err && err.message ? err.message : err));
+    }
+  }
+
+  /* Modal Sincronização Google Drive */
+  var mdDriveSync = document.getElementById("mdDriveSync");
+  function openDriveSyncModal() {
+    document.getElementById("drUrl").value = driveCfg.url || "";
+    document.getElementById("drToken").value = driveCfg.token || "";
+    document.getElementById("drToken").type = "password";
+    var st = document.getElementById("drStat");
+    if (st) st.textContent = driveStatusMsg;
+    mdDriveSync.hidden = false;
+  }
+  function closeDriveSyncModal() { mdDriveSync.hidden = true; }
+
+  document.getElementById("btnDriveSync").addEventListener("click", openDriveSyncModal);
+  document.getElementById("btnRibbonSync").addEventListener("click", openDriveSyncModal);
+  document.getElementById("btnEmptyConnect").addEventListener("click", openDriveSyncModal);
+  document.getElementById("drCancel").addEventListener("click", closeDriveSyncModal);
+  mdDriveSync.addEventListener("click", function (ev) { if (ev.target === mdDriveSync) closeDriveSyncModal(); });
+
+  document.getElementById("drToggleTk").addEventListener("click", function () {
+    var inp = document.getElementById("drToken");
+    inp.type = inp.type === "password" ? "text" : "password";
+  });
+
+  document.getElementById("drGenTk").addEventListener("click", function () {
+    var inp = document.getElementById("drToken");
+    inp.value = genDriveToken();
+    inp.type = "text";
+    setDriveSyncUI("", "Token gerado", "Token gerado! Clique em 'Copiar código Apps Script' (ele já vai preenchido com este token).");
+  });
+
+  document.getElementById("drCopyCode").addEventListener("click", function () {
+    var tk = document.getElementById("drToken").value.trim();
+    var code = buildDriveAppsScript(tk);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code).then(function () {
+        setDriveSyncUI("ok", "Código copiado", "Código Apps Script copiado! Cole em script.google.com e implante como App da Web.");
+      }).catch(function () {
+        window.prompt("Copie o código abaixo:", code);
+      });
+    } else {
+      window.prompt("Copie o código abaixo:", code);
+    }
+  });
+
+  document.getElementById("drPull").addEventListener("click", function () {
+    var u = document.getElementById("drUrl").value.trim();
+    var tk = document.getElementById("drToken").value.trim();
+    var err = validateDriveConfig(u, tk);
+    if (err) { setDriveSyncUI("err", "Config inválida", err); return; }
+    driveCfg.url = u;
+    driveCfg.token = tk;
+    saveDriveCfg();
+    drivePull();
+  });
+
+  document.getElementById("drOff").addEventListener("click", function () {
+    driveCfg = { url: "", token: "", lastSync: 0 };
+    saveDriveCfg();
+    notas = [];
+    folders = [];
+    driveImages = {};
+    openTabIds = [];
+    activeNoteId = null;
+    refreshDriveSyncBadge();
+    renderVault();
+  });
+
+  document.getElementById("fDriveSync").addEventListener("submit", async function (ev) {
+    ev.preventDefault();
+    var u = document.getElementById("drUrl").value.trim();
+    var tk = document.getElementById("drToken").value.trim();
+    var err = validateDriveConfig(u, tk);
+    if (err) { setDriveSyncUI("err", "Config inválida", err); return; }
+    driveCfg.url = u;
+    driveCfg.token = tk;
+    saveDriveCfg();
+    var ok = await drivePull();
+    if (ok) closeDriveSyncModal();
+  });
+
   /* Boot */
   var params = new URLSearchParams(window.location.search);
   var forcedView = params.get("view");
@@ -2386,8 +2952,12 @@
     tabMetas.hidden = true;
     document.title = "Notas • Controle Vida";
   }
+  refreshDriveSyncBadge();
   setNoteMode(noteMode);
   renderMetas();
   renderVault();
   switchSub(forcedView === "notas" ? "notas" : "metas");
+  if (forcedView === "notas" && driveCfg.url && driveCfg.token) {
+    drivePull();
+  }
 })();

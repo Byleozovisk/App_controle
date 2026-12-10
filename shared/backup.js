@@ -11,6 +11,7 @@
     "premio-rv-v1",
     "sheets-sync-cfg-v1",
     "metas-pessoais-v1",
+    "notas-drive-sync-cfg-v1",
     "notas-diarias-v1",
     "notas-pastas-v1",
     "financeiro_previsao_v2",
