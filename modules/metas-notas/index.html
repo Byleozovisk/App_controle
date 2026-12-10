@@ -90,9 +90,6 @@
             </button>
           </div>
           <div class="obs-ribbon-bot">
-            <button type="button" class="obs-rbtn" id="btnRibbonSync" title="Sincronizar com Google Drive" aria-label="Sincronizar com Google Drive">
-              <span class="sdot" id="ribbonSyncDot"></span>
-            </button>
             <button type="button" class="obs-rbtn active" id="btnToggleInspector" title="Alternar painel direito (Grafo Local, Sumário e Backlinks)" aria-label="Alternar painel direito">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
             </button>
@@ -151,12 +148,13 @@
           <div class="obs-tabs-bar">
             <button type="button" class="obs-ico-btn obs-mob-menu" id="btnMobExplorer" title="Abrir explorador" aria-label="Abrir explorador">☰</button>
             <div class="obs-open-tabs" id="obsOpenTabs" role="tablist" aria-label="Notas abertas"></div>
-            <button type="button" class="obs-ico-btn obs-add-tab" id="btnTabNewNote" title="Nova aba de nota" aria-label="Nova nota">+</button>
-            <button type="button" class="obs-ico-btn obs-pull-btn" id="btnDrivePullNow" title="Puxar novidades do Google Drive agora" aria-label="Puxar do Google Drive">↻</button>
-            <button type="button" class="sync-btn obs-drive-btn" id="btnDriveSync" title="Sincronizar com Google Drive">
-              <span class="sdot" id="driveSyncDot"></span>
-              <span id="driveSyncLbl">Conectar Drive</span>
-            </button>
+            <div class="obs-tabs-actions">
+              <button type="button" class="obs-ico-btn obs-add-tab" id="btnTabNewNote" title="Nova aba de nota" aria-label="Nova nota">+</button>
+              <button type="button" class="obs-drive-btn" id="btnDriveSync" title="Sincronização com Google Drive">
+                <span class="sdot" id="driveSyncDot"></span>
+                <span id="driveSyncLbl">Conectar Drive</span>
+              </button>
+            </div>
           </div>
 
           <!-- Workspace do Documento -->

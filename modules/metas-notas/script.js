@@ -3037,16 +3037,13 @@
     if (detail) driveStatusMsg = detail;
     var btn = document.getElementById("btnDriveSync");
     var txt = document.getElementById("driveSyncLbl");
-    var rDot = document.getElementById("ribbonSyncDot");
-    var rBtn = document.getElementById("btnRibbonSync");
     var stat = document.getElementById("drStat");
     if (btn) {
-      btn.className = "sync-btn obs-drive-btn" + (kind ? " " + kind : "");
-      btn.title = "Google Drive: " + lbl;
+      btn.className = "obs-drive-btn" + (kind ? " " + kind : "");
+      btn.title = "Sincronização: " + lbl;
+      btn.setAttribute("aria-label", "Sincronização: " + lbl);
     }
     if (txt) txt.textContent = lbl;
-    if (rDot) rDot.className = "sdot" + (kind ? " " + kind : "");
-    if (rBtn) rBtn.title = "Google Drive: " + lbl;
     if (stat) {
       stat.textContent = driveStatusMsg;
       stat.className = "sy-stat" + (kind === "ok" ? " ok" : kind === "err" ? " err" : "");
@@ -3060,7 +3057,7 @@
     }
     if (driveCfg.lastSync) {
       var hm = new Date(driveCfg.lastSync).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-      setDriveSyncUI("ok", "Drive • " + hm, "Sincronizado com Google Drive às " + hm + " (" + notas.length + " notas).");
+      setDriveSyncUI("ok", "Sincronizado • " + hm, "Última sincronização às " + hm + " (" + notas.length + " notas).");
     } else {
       setDriveSyncUI("", "Drive configurado", "Pronto para sincronizar com o Google Drive.");
     }
@@ -3084,7 +3081,7 @@
     if (!driveCfg.url) return null;
     var err = validateDriveConfig(driveCfg.url, driveCfg.token);
     if (err) {
-      setDriveSyncUI("err", "Config inválida", err);
+      setDriveSyncUI("err", "Configuração inválida", err);
       return null;
     }
     var body = Object.assign({ token: driveCfg.token }, payload);
@@ -3102,7 +3099,7 @@
   async function drivePull() {
     if (!driveCfg.url || driveBusy) return false;
     driveBusy = true;
-    setDriveSyncUI("busy", "Carregando Drive...", "Lendo pastas e arquivos .md do Google Drive...");
+    setDriveSyncUI("busy", "Sincronizando...", "Buscando dados mais recentes no Google Drive...");
     try {
       var json = await driveApiCall({ action: "pull" });
       if (!json) return false;
@@ -3148,10 +3145,10 @@
       saveDriveCfg();
       renderVault();
       var hm = new Date(driveCfg.lastSync).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-      setDriveSyncUI("ok", "Drive • " + hm, "Cache local atualizado do Drive às " + hm + " (" + notas.length + " notas).");
+      setDriveSyncUI("ok", "Sincronizado • " + hm, "Sincronizado com sucesso às " + hm + " (" + notas.length + " notas).");
       return true;
     } catch (err) {
-      setDriveSyncUI("err", "Erro no Drive", "Falha ao ler do Google Drive: " + (err && err.message ? err.message : err));
+      setDriveSyncUI("err", "Erro na sync", "Falha ao ler do Google Drive: " + (err && err.message ? err.message : err));
       return false;
     } finally {
       driveBusy = false;
@@ -3164,7 +3161,7 @@
       clearTimeout(driveSaveTimers[note.id]);
       delete driveSaveTimers[note.id];
     }
-    setDriveSyncUI("busy", "Salvando no Drive...", 'Gravando "' + (note.titulo || "Sem título") + '.md" no Google Drive...');
+    setDriveSyncUI("busy", "Salvando na nuvem...", 'Enviando "' + (note.titulo || "Sem título") + '.md" para o Google Drive...');
     try {
       var json = await driveApiCall({
         action: "saveNote",
@@ -3190,17 +3187,17 @@
       driveCfg.lastSync = Date.now();
       saveDriveCfg();
       var hm = new Date(driveCfg.lastSync).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-      setDriveSyncUI("ok", "Drive • " + hm, 'Salvo no Google Drive às ' + hm + ".");
+      setDriveSyncUI("ok", "Sincronizado • " + hm, "Alterações salvas no Google Drive às " + hm + ".");
       return true;
     } catch (err) {
-      setDriveSyncUI("err", "Erro ao salvar", "Falha ao salvar no Drive: " + (err && err.message ? err.message : err));
+      setDriveSyncUI("err", "Erro ao salvar", "Falha ao enviar ao Drive: " + (err && err.message ? err.message : err));
       return false;
     }
   }
 
   function scheduleDriveSave(note) {
     if (!note || !driveCfg.url) return;
-    setDriveSyncUI("dirty", "Alterações pendentes", "Salvamento automático no Google Drive em instantes...");
+    setDriveSyncUI("dirty", "Salvando...", "Alterações pendentes para envio ao Google Drive...");
     if (driveSaveTimers[note.id]) clearTimeout(driveSaveTimers[note.id]);
     driveSaveTimers[note.id] = setTimeout(function () {
       delete driveSaveTimers[note.id];
@@ -3210,40 +3207,40 @@
 
   async function driveDeleteNote(note) {
     if (!note || !note.driveId || !driveCfg.url) return;
-    setDriveSyncUI("busy", "Movendo p/ lixeira...", "Enviando nota para a lixeira do Google Drive...");
+    setDriveSyncUI("busy", "Salvando na nuvem...", "Enviando nota para a lixeira do Google Drive...");
     try {
       await driveApiCall({ action: "deleteNote", driveId: note.driveId });
       driveCfg.lastSync = Date.now();
       saveDriveCfg();
       refreshDriveSyncBadge();
     } catch (err) {
-      setDriveSyncUI("err", "Erro ao excluir", "Falha ao excluir no Drive: " + (err && err.message ? err.message : err));
+      setDriveSyncUI("err", "Erro ao salvar", "Falha ao excluir no Drive: " + (err && err.message ? err.message : err));
     }
   }
 
   async function driveCreateFolder(path) {
     if (!path || !driveCfg.url) return;
-    setDriveSyncUI("busy", "Criando pasta...", 'Criando pasta "' + path + '" no Google Drive...');
+    setDriveSyncUI("busy", "Salvando na nuvem...", 'Criando pasta "' + path + '" no Google Drive...');
     try {
       await driveApiCall({ action: "createFolder", path: path });
       driveCfg.lastSync = Date.now();
       saveDriveCfg();
       refreshDriveSyncBadge();
     } catch (err) {
-      setDriveSyncUI("err", "Erro na pasta", "Falha ao criar pasta no Drive: " + (err && err.message ? err.message : err));
+      setDriveSyncUI("err", "Erro ao salvar", "Falha ao criar pasta no Drive: " + (err && err.message ? err.message : err));
     }
   }
 
   async function driveDeleteFolder(path) {
     if (!path || !driveCfg.url) return;
-    setDriveSyncUI("busy", "Removendo pasta...", 'Enviando pasta "' + path + '" para a lixeira do Drive...');
+    setDriveSyncUI("busy", "Salvando na nuvem...", 'Enviando pasta "' + path + '" para a lixeira do Drive...');
     try {
       await driveApiCall({ action: "deleteFolder", path: path });
       driveCfg.lastSync = Date.now();
       saveDriveCfg();
       refreshDriveSyncBadge();
     } catch (err) {
-      setDriveSyncUI("err", "Erro na pasta", "Falha ao excluir pasta no Drive: " + (err && err.message ? err.message : err));
+      setDriveSyncUI("err", "Erro ao salvar", "Falha ao excluir pasta no Drive: " + (err && err.message ? err.message : err));
     }
   }
 
@@ -3260,11 +3257,6 @@
   function closeDriveSyncModal() { mdDriveSync.hidden = true; }
 
   document.getElementById("btnDriveSync").addEventListener("click", openDriveSyncModal);
-  document.getElementById("btnDrivePullNow").addEventListener("click", function () {
-    if (!driveCfg.url) { openDriveSyncModal(); return; }
-    drivePull();
-  });
-  document.getElementById("btnRibbonSync").addEventListener("click", openDriveSyncModal);
   document.getElementById("btnEmptyConnect").addEventListener("click", openDriveSyncModal);
   document.getElementById("drCancel").addEventListener("click", closeDriveSyncModal);
   mdDriveSync.addEventListener("click", function (ev) { if (ev.target === mdDriveSync) closeDriveSyncModal(); });
@@ -3341,8 +3333,20 @@
   renderMetas();
   renderVault();
   switchSub(forcedView === "notas" ? "notas" : "metas");
-  /* Abre instantâneo do localStorage se já houver cache; só baixa tudo do Drive se o cache local estiver vazio */
-  if (forcedView === "notas" && driveCfg.url && driveCfg.token && notas.length === 0) {
-    drivePull();
+  /* Abre instantâneo do localStorage e sincroniza automaticamente em segundo plano com o Drive */
+  if (forcedView === "notas" && driveCfg.url && driveCfg.token) {
+    setTimeout(function () {
+      if (!driveBusy && Object.keys(driveSaveTimers).length === 0) {
+        drivePull();
+      }
+    }, 350);
   }
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible" && activeSub === "notas" && driveCfg.url && driveCfg.token) {
+      if (!driveBusy && Object.keys(driveSaveTimers).length === 0 && Date.now() - (driveCfg.lastSync || 0) > 60000) {
+        drivePull();
+      }
+    }
+  });
 })();
