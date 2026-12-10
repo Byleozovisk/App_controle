@@ -295,6 +295,13 @@
   refreshThemeUI();
 
   if ("serviceWorker" in navigator && (window.location.protocol === "https:" || window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")) {
+    var hadController = !!navigator.serviceWorker.controller;
+    var swReloading = false;
+    navigator.serviceWorker.addEventListener("controllerchange", function () {
+      if (!hadController || swReloading) return;
+      swReloading = true;
+      window.location.reload();
+    });
     navigator.serviceWorker.register("sw.js").catch(function () {});
   }
 })();

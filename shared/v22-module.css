@@ -289,7 +289,7 @@ body {
 .banner {
   position: relative;
   z-index: 25;
-  overflow: visible;
+  overflow: visible !important;
   border-radius: var(--v22-radius-lg);
   padding: 24px 28px;
   min-height: 152px;
@@ -881,9 +881,13 @@ summary {
   }
 
   .tab {
-    padding: 8px 12px;
+    flex: 0 0 auto;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: nowrap;
+    padding: 7px 11px;
     font-size: 12.5px;
-    min-height: 36px;
+    min-height: 34px;
   }
 
   .banner {

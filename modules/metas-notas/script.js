@@ -1148,7 +1148,7 @@
         if (cBtn) cBtn.hidden = true;
       } else {
         if (tEl) tEl.textContent = "Conecte sua pasta do Google Drive";
-        if (dEl) dEl.innerHTML = "Suas notas vivem diretamente na pasta <b>Notas</b> do Google Drive (sem usar <code>localStorage</code>). Conecte o Apps Script para carregar todas as pastas e arquivos <code>.md</code>.";
+        if (dEl) dEl.innerHTML = "Suas notas ficam em cache local rápido (<code>localStorage</code>) e sincronizam automaticamente com os arquivos <code>.md</code> da sua pasta <b>Notas</b> no Google Drive.";
         if (cBtn) cBtn.hidden = false;
       }
       renderNoteInspectorAndStatus(null);
