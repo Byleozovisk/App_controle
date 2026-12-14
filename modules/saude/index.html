@@ -77,8 +77,14 @@
           </div>
         </section>
 
-        <section class="card left-align">
-          <h2>Hidratação Diária</h2>
+        <section class="card left-align water-card">
+          <div class="water-card-head">
+            <h2>Hidratação Diária</h2>
+            <button type="button" class="wr-toggle-pill" id="btnToggleWaterRem" aria-expanded="false" title="Configurar notificações de hidratação">
+              <span class="wr-dot" id="wrBadgeDot"></span>
+              <span id="wrBadgeLbl">🔔 Lembretes</span>
+            </button>
+          </div>
           <div class="kpi">
             <b id="waterConsumed" style="color:var(--sky)">0 ml</b>
             <span id="waterMetaLbl">Meta: 2.500 ml (0%)</span>
@@ -89,6 +95,49 @@
             <button type="button" class="btn" data-water="300">+300 ml</button>
             <button type="button" class="btn" data-water="500">+500 ml</button>
             <button type="button" class="btn" data-water="-200">-200 ml</button>
+          </div>
+
+          <div class="wr-summary" id="wrSummary" hidden></div>
+
+          <div class="wr-panel" id="wrPanel" hidden>
+            <label class="wr-switch-row" for="wrEnabled">
+              <span class="wr-switch-txt">
+                <b>Notificações de hidratação</b>
+                <small id="wrPermStatus">Divide sua meta diária de água no intervalo escolhido</small>
+              </span>
+              <input type="checkbox" id="wrEnabled">
+              <span class="wr-sw" aria-hidden="true"></span>
+            </label>
+
+            <div class="wr-times">
+              <div class="fld">
+                <label for="wrStart">Início</label>
+                <input type="time" id="wrStart" value="08:00">
+              </div>
+              <div class="fld">
+                <label for="wrEnd">Fim</label>
+                <input type="time" id="wrEnd" value="22:00">
+              </div>
+            </div>
+
+            <div class="fld" style="margin-bottom:8px">
+              <label>Dose por lembrete</label>
+              <div class="wr-cup-group" id="wrCupBtns" role="radiogroup" aria-label="Dose por lembrete">
+                <button type="button" class="wr-cup-btn" data-cup="200" aria-pressed="false">200 ml</button>
+                <button type="button" class="wr-cup-btn" data-cup="250" aria-pressed="true">250 ml</button>
+                <button type="button" class="wr-cup-btn" data-cup="300" aria-pressed="false">300 ml</button>
+                <button type="button" class="wr-cup-btn" data-cup="350" aria-pressed="false">350 ml</button>
+                <button type="button" class="wr-cup-btn" data-cup="500" aria-pressed="false">500 ml</button>
+              </div>
+            </div>
+
+            <div class="wr-plan-info" id="wrPlanInfo"></div>
+            <div class="wr-chips" id="wrScheduleChips"></div>
+
+            <div class="wr-acts">
+              <button type="button" class="btn sm" id="btnWrPerm" hidden>🔔 Permitir no navegador</button>
+              <button type="button" class="btn sm" id="btnWrTest">Testar lembrete</button>
+            </div>
           </div>
         </section>
       </div>
@@ -282,13 +331,14 @@
       </div>
 
       <div class="fld">
-        <label for="selTargetMeal">Refeição</label>
-        <select id="selTargetMeal">
-          <option value="cafe">Café da Manhã</option>
-          <option value="almoco">Almoço</option>
-          <option value="lanche">Lanches</option>
-          <option value="jantar">Jantar</option>
-        </select>
+        <label id="lblTargetMeal">Refeição</label>
+        <input type="hidden" id="selTargetMeal" value="cafe">
+        <div class="meal-picker" id="mealPickerBtns" role="radiogroup" aria-labelledby="lblTargetMeal">
+          <button type="button" class="meal-pick-btn" data-meal="cafe" aria-pressed="true"><span>☕</span><b>Café da Manhã</b></button>
+          <button type="button" class="meal-pick-btn" data-meal="almoco" aria-pressed="false"><span>🍽️</span><b>Almoço</b></button>
+          <button type="button" class="meal-pick-btn" data-meal="lanche" aria-pressed="false"><span>🥪</span><b>Lanches</b></button>
+          <button type="button" class="meal-pick-btn" data-meal="jantar" aria-pressed="false"><span>🌙</span><b>Jantar</b></button>
+        </div>
       </div>
 
       <div class="subtabs" style="margin-bottom:12px">
@@ -353,6 +403,17 @@
           <button type="submit" class="btn primary">Salvar e Usar</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <div class="wr-alert-bar" id="wrAlertBar" hidden role="alert" aria-live="assertive">
+    <div class="wr-alert-info">
+      <strong id="wrAlertTitle">💧 Hora de beber água!</strong>
+      <small id="wrAlertDesc">Tome 250 ml para manter sua meta em dia.</small>
+    </div>
+    <div class="wr-alert-btns">
+      <button type="button" class="btn sm primary" id="btnWrDrinkNow">✓ Bebi</button>
+      <button type="button" class="btn sm" id="btnWrDismiss">Depois</button>
     </div>
   </div>
 

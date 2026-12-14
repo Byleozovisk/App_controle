@@ -288,8 +288,13 @@
   /* Boot */
   initSidebar();
   buildNav();
+  var saudeWaterReminderActive = false;
+  try {
+    var rawSaude = JSON.parse(localStorage.getItem("saude_controle_v1") || "null");
+    saudeWaterReminderActive = !!(rawSaude && rawSaude.waterReminder && rawSaude.waterReminder.enabled);
+  } catch (e) {}
   MODULES.forEach(function (mod) {
-    if (mod.eager) ensureFrame(mod);
+    if (mod.eager || (mod.id === "saude" && saudeWaterReminderActive)) ensureFrame(mod);
   });
   selectTab(activeId);
   refreshThemeUI();

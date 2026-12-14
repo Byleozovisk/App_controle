@@ -68,6 +68,30 @@
     return { water: 0, meals: { cafe: [], almoco: [], lanche: [], jantar: [] } };
   }
 
+  function defaultWaterReminder() {
+    return {
+      enabled: false,
+      start: "08:00",
+      end: "22:00",
+      cupMl: 250,
+      firedDate: "",
+      firedSlots: []
+    };
+  }
+
+  function normalizeWaterReminder(raw) {
+    var d = defaultWaterReminder();
+    if (!raw || typeof raw !== "object") return d;
+    return {
+      enabled: !!raw.enabled,
+      start: /^\d{2}:\d{2}$/.test(String(raw.start || "")) ? String(raw.start) : d.start,
+      end: /^\d{2}:\d{2}$/.test(String(raw.end || "")) ? String(raw.end) : d.end,
+      cupMl: Math.max(50, Math.min(1500, Number(raw.cupMl) || d.cupMl)),
+      firedDate: String(raw.firedDate || ""),
+      firedSlots: Array.isArray(raw.firedSlots) ? raw.firedSlots.slice() : []
+    };
+  }
+
   function createSeedState() {
     var t = todayISO();
     var days = {};
@@ -92,7 +116,8 @@
       weightHistory: [{ date: shiftISO(t, -7), weight: 74.6 }, { date: t, weight: 74.0 }],
       customFoods: [],
       dietPlan: null,
-      dietChecks: {}
+      dietChecks: {},
+      waterReminder: defaultWaterReminder()
     };
   }
 
@@ -107,7 +132,8 @@
       weightHistory: [],
       customFoods: state ? state.customFoods : [],
       dietPlan: state ? state.dietPlan : null,
-      dietChecks: {}
+      dietChecks: {},
+      waterReminder: state && state.waterReminder ? normalizeWaterReminder(state.waterReminder) : defaultWaterReminder()
     };
   }
 
@@ -123,6 +149,7 @@
           if (!Array.isArray(parsed.weightHistory)) parsed.weightHistory = [];
           if (!Array.isArray(parsed.customFoods)) parsed.customFoods = [];
           if (!parsed.dietChecks) parsed.dietChecks = {};
+          parsed.waterReminder = normalizeWaterReminder(parsed.waterReminder);
           return parsed;
         }
       }
@@ -235,6 +262,7 @@
     var wPct = setBar("barWater", day.water, t.water);
     document.getElementById("waterConsumed").textContent = day.water + " ml";
     document.getElementById("waterMetaLbl").textContent = "Meta: " + t.water + " ml (" + wPct + "%)";
+    renderWaterReminderUI();
 
     document.getElementById("mealsSummary").textContent = tot.count + (tot.count === 1 ? " item registrado" : " itens registrados");
 
@@ -693,8 +721,22 @@
   /* Modal Registrar Alimento */
   var mdFood = document.getElementById("mdFood");
 
+  function setTargetMeal(mealKey) {
+    var valid = ["cafe", "almoco", "lanche", "jantar"].includes(mealKey) ? mealKey : "cafe";
+    var hiddenIn = document.getElementById("selTargetMeal");
+    if (hiddenIn) hiddenIn.value = valid;
+    document.querySelectorAll("#mealPickerBtns .meal-pick-btn").forEach(function (btn) {
+      btn.setAttribute("aria-pressed", String(btn.dataset.meal === valid));
+    });
+  }
+
+  document.getElementById("mealPickerBtns").addEventListener("click", function (ev) {
+    var btn = ev.target.closest("[data-meal]");
+    if (btn) setTargetMeal(btn.dataset.meal);
+  });
+
   function openFoodModal(mealKey) {
-    document.getElementById("selTargetMeal").value = mealKey || "cafe";
+    setTargetMeal(mealKey || "cafe");
     document.getElementById("portionBox").hidden = true;
     selectedFoodForPortion = null;
     switchFoodTab("catalog");
@@ -876,6 +918,338 @@
     showToast("Alimento salvo e adicionado!");
   });
 
+  /* ==========================================================================
+     SISTEMA INTELIGENTE DE NOTIFICAÇÕES DE HIDRATAÇÃO
+     ========================================================================== */
+  var wrAlertDose = 250;
+
+  function parseHM(str) {
+    var m = /^(\d{2}):(\d{2})$/.exec(String(str || ""));
+    if (!m) return null;
+    return Number(m[1]) * 60 + Number(m[2]);
+  }
+
+  function fmtHM(totalMin) {
+    var clamped = Math.max(0, Math.min(1439, Math.round(totalMin)));
+    var hh = String(Math.floor(clamped / 60)).padStart(2, "0");
+    var mm = String(clamped % 60).padStart(2, "0");
+    return hh + ":" + mm;
+  }
+
+  function fmtInterval(min) {
+    if (min <= 0) return "horário único";
+    var h = Math.floor(min / 60);
+    var m = min % 60;
+    if (h > 0 && m > 0) return h + "h " + m + "min";
+    if (h > 0) return h + "h";
+    return m + " min";
+  }
+
+  function computeWaterSchedule(rem, targetMl) {
+    var startMin = parseHM(rem.start);
+    var endMin = parseHM(rem.end);
+    if (startMin === null || endMin === null || endMin <= startMin) {
+      return { valid: false, error: "O horário de fim precisa ser depois do horário de início.", slots: [] };
+    }
+    var meta = Math.max(200, Number(targetMl) || 2500);
+    var cup = Math.max(50, Number(rem.cupMl) || 250);
+    var count = Math.max(1, Math.min(24, Math.round(meta / cup) || 1));
+    var doseMl = Math.max(50, Math.round((meta / count) / 10) * 10);
+    var span = endMin - startMin;
+    var intervalMin = count > 1 ? Math.round(span / (count - 1)) : 0;
+
+    var now = new Date();
+    var nowMin = now.getHours() * 60 + now.getMinutes();
+    var slots = [];
+    var nextSlot = null;
+
+    for (var i = 0; i < count; i++) {
+      var min = count === 1 ? startMin : startMin + Math.round((i * span) / (count - 1));
+      var key = fmtHM(min);
+      var passed = min < nowMin;
+      var slot = { key: key, min: min, doseMl: doseMl, passed: passed, isNext: false };
+      if (!passed && !nextSlot) {
+        slot.isNext = true;
+        nextSlot = slot;
+      }
+      slots.push(slot);
+    }
+
+    return {
+      valid: true,
+      count: count,
+      doseMl: doseMl,
+      intervalMin: intervalMin,
+      slots: slots,
+      nextSlot: nextSlot
+    };
+  }
+
+  function renderWaterReminderUI() {
+    state.waterReminder = normalizeWaterReminder(state.waterReminder);
+    var rem = state.waterReminder;
+    var plan = computeWaterSchedule(rem, state.targets.water);
+    var todayObj = state.days[todayISO()] || emptyDay();
+    var goalMet = todayObj.water >= state.targets.water;
+
+    var pill = document.getElementById("btnToggleWaterRem");
+    var badgeLbl = document.getElementById("wrBadgeLbl");
+    var summary = document.getElementById("wrSummary");
+    var enEl = document.getElementById("wrEnabled");
+    var stEl = document.getElementById("wrStart");
+    var endEl = document.getElementById("wrEnd");
+    var planEl = document.getElementById("wrPlanInfo");
+    var chipsEl = document.getElementById("wrScheduleChips");
+    var permLbl = document.getElementById("wrPermStatus");
+    var permBtn = document.getElementById("btnWrPerm");
+
+    if (pill) pill.classList.toggle("active", rem.enabled);
+    if (badgeLbl) {
+      if (rem.enabled && plan.valid) {
+        badgeLbl.textContent = goalMet
+          ? "✓ Meta batida"
+          : (plan.nextSlot ? "🔔 " + plan.nextSlot.key : "🔔 Ativo");
+      } else {
+        badgeLbl.textContent = "🔔 Lembretes";
+      }
+    }
+
+    if (enEl) enEl.checked = rem.enabled;
+    if (stEl && document.activeElement !== stEl) stEl.value = rem.start;
+    if (endEl && document.activeElement !== endEl) endEl.value = rem.end;
+
+    document.querySelectorAll("#wrCupBtns .wr-cup-btn").forEach(function (btn) {
+      btn.setAttribute("aria-pressed", String(Number(btn.dataset.cup) === rem.cupMl));
+    });
+
+    if (permLbl && permBtn) {
+      if (!("Notification" in window)) {
+        permLbl.textContent = "Avisos na tela ativos (este navegador não suporta notificação do sistema)";
+        permBtn.hidden = true;
+      } else if (Notification.permission === "granted") {
+        permLbl.textContent = "Notificações do navegador permitidas • alertas ativos no horário";
+        permBtn.hidden = true;
+      } else if (Notification.permission === "denied") {
+        permLbl.textContent = "Notificações bloqueadas no navegador — alertas aparecerão aqui na tela";
+        permBtn.hidden = true;
+      } else {
+        permLbl.textContent = "Divide sua meta de " + state.targets.water + " ml em alertas entre início e fim";
+        permBtn.hidden = !rem.enabled;
+      }
+    }
+
+    if (planEl && chipsEl) {
+      if (!plan.valid) {
+        planEl.className = "wr-plan-info err";
+        planEl.textContent = plan.error;
+        chipsEl.innerHTML = "";
+      } else {
+        planEl.className = "wr-plan-info";
+        planEl.textContent =
+          plan.count + (plan.count === 1 ? " lembrete" : " lembretes") +
+          " de " + plan.doseMl + " ml • a cada " + fmtInterval(plan.intervalMin) +
+          " (meta: " + state.targets.water + " ml)";
+        chipsEl.innerHTML = plan.slots.map(function (s) {
+          var cls = "wr-chip" + (s.isNext ? " next" : s.passed ? " passed" : "");
+          return '<span class="' + cls + '">' + s.key + "</span>";
+        }).join("");
+      }
+    }
+
+    if (summary) {
+      if (rem.enabled && plan.valid) {
+        summary.hidden = false;
+        if (goalMet) {
+          summary.innerHTML =
+            '<span><strong>✓ Meta de hidratação batida hoje!</strong></span>' +
+            '<small>Lembretes retomam amanhã às ' + esc(rem.start) + "</small>";
+        } else if (plan.nextSlot) {
+          summary.innerHTML =
+            '<span>🔔 Próximo: <strong>' + esc(plan.nextSlot.key) + "</strong> (+" + plan.doseMl + " ml)</span>" +
+            "<small>" + plan.count + "× no dia • a cada " + fmtInterval(plan.intervalMin) + "</small>";
+        } else {
+          summary.innerHTML =
+            '<span>🔔 Lembretes de hoje encerrados</span>' +
+            "<small>Retoma amanhã às " + esc(rem.start) + "</small>";
+        }
+      } else {
+        summary.hidden = true;
+      }
+    }
+  }
+
+  function showWaterAlertBar(doseMl, isTest) {
+    wrAlertDose = doseMl;
+    var bar = document.getElementById("wrAlertBar");
+    var title = document.getElementById("wrAlertTitle");
+    var desc = document.getElementById("wrAlertDesc");
+    var drinkBtn = document.getElementById("btnWrDrinkNow");
+    if (!bar) return;
+
+    var todayObj = state.days[todayISO()] || emptyDay();
+    var left = Math.max(0, state.targets.water - todayObj.water);
+    title.textContent = isTest ? "💧 Teste de lembrete de hidratação" : "💧 Hora de beber água!";
+    desc.textContent = "Sugestão: +" + doseMl + " ml • " +
+      (left > 0 ? "Faltam " + left + " ml para sua meta de " + state.targets.water + " ml." : "Meta de hoje já atingida!");
+    drinkBtn.textContent = "✓ Bebi +" + doseMl + " ml";
+    bar.hidden = false;
+  }
+
+  function triggerWaterNotification(doseMl, isTest) {
+    var todayObj = state.days[todayISO()] || emptyDay();
+    var body = "Tome " + doseMl + " ml agora • Hoje: " + todayObj.water + " / " + state.targets.water + " ml.";
+    try {
+      if ("Notification" in window && Notification.permission === "granted") {
+        new Notification("💧 Hora de beber água!", {
+          body: body,
+          icon: "../../shared/icon-192.png",
+          tag: isTest ? "cv-water-test" : "cv-water-" + todayISO() + "-" + doseMl
+        });
+      }
+    } catch (e) {}
+    try {
+      if (navigator.vibrate) navigator.vibrate([180, 90, 180]);
+    } catch (e) {}
+    showWaterAlertBar(doseMl, isTest);
+  }
+
+  function checkWaterReminders() {
+    state.waterReminder = normalizeWaterReminder(state.waterReminder);
+    var rem = state.waterReminder;
+    if (!rem.enabled) return;
+
+    var t = todayISO();
+    if (rem.firedDate !== t) {
+      rem.firedDate = t;
+      rem.firedSlots = [];
+      saveState();
+    }
+
+    var todayObj = state.days[t] || emptyDay();
+    if (todayObj.water >= state.targets.water) return;
+
+    var plan = computeWaterSchedule(rem, state.targets.water);
+    if (!plan.valid || !plan.slots.length) return;
+
+    var now = new Date();
+    var nowMin = now.getHours() * 60 + now.getMinutes();
+    var dueSlot = null;
+    var changed = false;
+
+    plan.slots.forEach(function (s) {
+      if (rem.firedSlots.indexOf(s.key) !== -1) return;
+      if (s.min <= nowMin) {
+        rem.firedSlots.push(s.key);
+        changed = true;
+        /* Dispara apenas lembretes dentro dos últimos 25 min para evitar rajada de avisos antigos */
+        if (nowMin - s.min <= 25) {
+          dueSlot = s;
+        }
+      }
+    });
+
+    if (changed) {
+      saveState();
+      renderWaterReminderUI();
+    }
+    if (dueSlot) {
+      triggerWaterNotification(dueSlot.doseMl, false);
+    }
+  }
+
+  function requestWaterNotifPerm() {
+    if (!("Notification" in window) || Notification.permission !== "default") return;
+    try {
+      Notification.requestPermission().then(function () {
+        renderWaterReminderUI();
+      });
+    } catch (e) {}
+  }
+
+  document.getElementById("btnToggleWaterRem").addEventListener("click", function () {
+    var panel = document.getElementById("wrPanel");
+    var open = panel.hidden;
+    panel.hidden = !open;
+    this.setAttribute("aria-expanded", String(open));
+    renderWaterReminderUI();
+  });
+
+  document.getElementById("wrEnabled").addEventListener("change", function () {
+    state.waterReminder.enabled = this.checked;
+    if (this.checked) {
+      /* Marca horários já passados hoje para não disparar retroativamente ao ativar */
+      var plan = computeWaterSchedule(state.waterReminder, state.targets.water);
+      var now = new Date();
+      var nowMin = now.getHours() * 60 + now.getMinutes();
+      state.waterReminder.firedDate = todayISO();
+      state.waterReminder.firedSlots = plan.valid
+        ? plan.slots.filter(function (s) { return s.min < nowMin; }).map(function (s) { return s.key; })
+        : [];
+      requestWaterNotifPerm();
+    }
+    saveState();
+    renderWaterReminderUI();
+    showToast(this.checked ? "Lembretes de hidratação ativados!" : "Lembretes de hidratação pausados.");
+  });
+
+  document.getElementById("wrStart").addEventListener("change", function () {
+    if (!/^\d{2}:\d{2}$/.test(this.value)) return;
+    state.waterReminder.start = this.value;
+    saveState();
+    renderWaterReminderUI();
+  });
+
+  document.getElementById("wrEnd").addEventListener("change", function () {
+    if (!/^\d{2}:\d{2}$/.test(this.value)) return;
+    state.waterReminder.end = this.value;
+    saveState();
+    renderWaterReminderUI();
+  });
+
+  document.getElementById("wrCupBtns").addEventListener("click", function (ev) {
+    var btn = ev.target.closest("[data-cup]");
+    if (!btn) return;
+    state.waterReminder.cupMl = Number(btn.dataset.cup) || 250;
+    saveState();
+    renderWaterReminderUI();
+  });
+
+  document.getElementById("btnWrPerm").addEventListener("click", requestWaterNotifPerm);
+  document.getElementById("btnWrTest").addEventListener("click", function () {
+    var plan = computeWaterSchedule(state.waterReminder, state.targets.water);
+    var dose = plan.valid ? plan.doseMl : (state.waterReminder.cupMl || 250);
+    if ("Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission().then(function () {
+        renderWaterReminderUI();
+        triggerWaterNotification(dose, true);
+      });
+    } else {
+      triggerWaterNotification(dose, true);
+    }
+  });
+
+  document.getElementById("btnWrDrinkNow").addEventListener("click", function () {
+    var t = todayISO();
+    if (!state.days[t]) state.days[t] = emptyDay();
+    state.days[t].water = Math.max(0, (state.days[t].water || 0) + wrAlertDose);
+    saveState();
+    document.getElementById("wrAlertBar").hidden = true;
+    renderDiary();
+    showToast("+" + wrAlertDose + " ml registrados na hidratação!");
+  });
+
+  document.getElementById("btnWrDismiss").addEventListener("click", function () {
+    document.getElementById("wrAlertBar").hidden = true;
+  });
+
+  setInterval(checkWaterReminders, 15000);
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) {
+      checkWaterReminders();
+      renderWaterReminderUI();
+    }
+  });
+
   var btnSync = document.getElementById("btnSync");
   if (btnSync) {
     btnSync.addEventListener("click", function () {
@@ -885,4 +1259,5 @@
 
   /* Boot */
   switchTab(state.activeTab || "diary");
+  checkWaterReminders();
 })();
