@@ -13,6 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="../../shared/theme.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <link rel="stylesheet" href="../../shared/tokens.css">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="../../shared/v22-module.css">
@@ -22,8 +23,8 @@
     <div class="top">
       <div class="tabs" role="tablist" aria-label="Abas de Saúde" id="saudeTabs">
         <button type="button" class="tab" role="tab" data-tab="diary" aria-selected="true">Diário</button>
+        <button type="button" class="tab" role="tab" data-tab="exercises" aria-selected="false">Exercícios</button>
         <button type="button" class="tab" role="tab" data-tab="progress" aria-selected="false">Progresso</button>
-        <button type="button" class="tab" role="tab" data-tab="dieta" aria-selected="false">Plano Alimentar</button>
         <button type="button" class="tab" role="tab" data-tab="profile" aria-selected="false">Ajustes</button>
       </div>
       <button type="button" class="sync-btn" id="btnSync" title="Sincronização com Google Sheets (em breve)">
@@ -38,6 +39,7 @@
       </div>
       <p id="saudeSub">Acompanhe calorias, macronutrientes, água e refeições do dia.</p>
       <button type="button" class="fer-btn" id="btnAddFoodTop" title="Registrar novo alimento no diário">+ Registrar Alimento</button>
+      <button type="button" class="fer-btn" id="btnAddWorkoutTop" title="Registrar treino ou importar do Google Fit" hidden>+ Registrar Treino</button>
       <div class="banner-ctrls" id="dateControls">
         <div class="sel">
           <label>Data do diário</label>
@@ -100,6 +102,86 @@
         </div>
         <div class="meals-grid" id="mealsContainer"></div>
       </section>
+
+      <section class="panel" id="diaryDietPanel">
+        <div class="panel-head">
+          <div>
+            <h2 id="dietTitle">Plano Alimentar</h2>
+            <div class="sub" id="dietMeta">Baseado no plano configurado em Ajustes</div>
+          </div>
+        </div>
+
+        <div id="dietDiaryEmpty" class="sub">
+          Nenhum plano alimentar configurado. Envie seu plano na aba Ajustes para visualizar aqui.
+        </div>
+
+        <div id="dietActiveWrap" class="diet-readonly-wrap" hidden>
+          <div id="dsub-meals" class="meals-grid"></div>
+          <div id="dsub-supps" class="diet-text-block" hidden></div>
+          <div id="dsub-notes" class="diet-text-block" hidden></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ABA 2: EXERCÍCIOS -->
+    <main id="view-exercises" hidden>
+      <div class="grid">
+        <section class="card left-align">
+          <h2>Atividade do Dia</h2>
+          <div class="kpi main">
+            <b id="exKcalToday">0 kcal</b>
+            <span id="exSummaryToday">0 min ativos • 0 treinos hoje</span>
+          </div>
+          <div class="macro-grid">
+            <div class="macro-box">
+              <div class="macro-head"><span>Treinos (7 dias)</span><b id="exWeekCount">0</b></div>
+            </div>
+            <div class="macro-box">
+              <div class="macro-head"><span>Minutos (7 dias)</span><b id="exWeekMin">0 min</b></div>
+            </div>
+            <div class="macro-box">
+              <div class="macro-head"><span>Gasto (7 dias)</span><b id="exWeekKcal">0 kcal</b></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card left-align">
+          <h2>Passos Diários</h2>
+          <div class="kpi">
+            <b id="exStepsToday" style="color:var(--green)">0 passos</b>
+            <span id="exStepsMetaLbl">Meta: 8.000 passos (0%)</span>
+          </div>
+          <div class="bar"><i id="barSteps" class="c-green"></i></div>
+          <div class="water-btns" id="stepsQuickBtns">
+            <button type="button" class="btn" data-steps="1000">+1.000</button>
+            <button type="button" class="btn" data-steps="2500">+2.500</button>
+            <button type="button" class="btn" data-steps="5000">+5.000</button>
+            <button type="button" class="btn" id="btnSetStepsManual">Definir</button>
+          </div>
+        </section>
+      </div>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>Treinos Registrados</h2>
+            <div class="sub" id="exListMeta">Atividades do dia selecionado e histórico recente</div>
+          </div>
+          <div class="acts" style="margin:0">
+            <button type="button" class="btn sm" id="btnGHealthSyncQuick">🔗 Conectar Google Health</button>
+            <button type="button" class="btn sm primary" id="btnNewWorkoutCard">+ Novo Treino</button>
+          </div>
+        </div>
+        <div id="exTodayList" class="ex-list"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Histórico Recente de Exercícios</h2>
+          <span class="sub" id="exHistCount">0 registros</span>
+        </div>
+        <div id="exHistoryList" class="ex-list"></div>
+      </section>
     </main>
 
     <!-- ABA 2: PROGRESSO -->
@@ -136,51 +218,7 @@
       </div>
     </main>
 
-    <!-- ABA 3: PLANO ALIMENTAR -->
-    <main id="view-dieta" hidden>
-      <section class="panel" id="dietEmptyCard">
-        <div class="panel-head">
-          <h2>Importar Plano da Nutricionista</h2>
-        </div>
-        <p class="sub">Cole o texto do seu plano alimentar abaixo (ou importe um arquivo <code>.txt</code>) para organizar suas refeições e registrar no diário com 1 clique.</p>
-        <div class="diet-import-box">
-          <textarea id="dietPasteText" rows="7" placeholder="Cole aqui seu plano alimentar (ex.: Café da Manhã 07:30 - 2 ovos mexidos, 1 pão francês...)"></textarea>
-          <div class="acts">
-            <button type="button" class="btn primary" id="btnParseDietText">Organizar Plano</button>
-            <label class="btn file-btn">
-              📄 Importar arquivo (.txt)
-              <input type="file" id="dietTxtFile" accept=".txt,text/plain" hidden>
-            </label>
-          </div>
-        </div>
-      </section>
-
-      <div id="dietActiveWrap" hidden>
-        <section class="panel">
-          <div class="panel-head">
-            <div>
-              <h2 id="dietTitle">Plano Alimentar</h2>
-              <div class="sub" id="dietMeta"></div>
-            </div>
-            <div class="acts" style="margin:0">
-              <button type="button" class="btn" id="btnReplaceDiet">Substituir plano</button>
-              <button type="button" class="btn danger" id="btnClearDiet">Remover</button>
-            </div>
-          </div>
-          <div class="subtabs" id="dietSubTabs">
-            <button type="button" class="tab sm" data-dsub="meals" aria-selected="true">Refeições</button>
-            <button type="button" class="tab sm" data-dsub="supps" aria-selected="false">Suplementos</button>
-            <button type="button" class="tab sm" data-dsub="notes" aria-selected="false">Orientações</button>
-          </div>
-        </section>
-
-        <div id="dsub-meals" class="meals-grid" style="margin-top:14px"></div>
-        <div id="dsub-supps" class="panel" hidden></div>
-        <div id="dsub-notes" class="panel" hidden></div>
-      </div>
-    </main>
-
-    <!-- ABA 4: AJUSTES -->
+    <!-- ABA 3: AJUSTES -->
     <main id="view-profile" hidden>
       <div class="grid">
         <section class="panel" style="margin-top:0">
@@ -358,6 +396,58 @@
         </section>
       </div>
 
+      <section class="panel" id="cardGHealthCfg">
+        <div class="panel-head">
+          <div>
+            <h2>Google Health API (Exercícios &amp; Passos Automáticos)</h2>
+            <div class="sub">Importa passos, calorias ativas e treinos automaticamente via API oficial <code>health.googleapis.com/v4</code> (sucessora do Google Fit).</div>
+          </div>
+          <span class="tag" id="ghStatusTag">Desconectado</span>
+        </div>
+        <form id="formGHealthCfg" class="wr-panel wr-panel-settings">
+          <div class="fld">
+            <label for="inGhClientId">OAuth 2.0 Client ID (Google Cloud)</label>
+            <input type="text" id="inGhClientId" placeholder="1234567890-xxxxxxxx.apps.googleusercontent.com" autocomplete="off">
+          </div>
+          <div class="ai-cfg-msg" id="ghCfgMsg">Gratuito para uso pessoal (modo Teste no Google Cloud, sem custo até 100 usuários).</div>
+          <div class="wr-acts">
+            <button type="submit" class="btn sm primary" id="btnGhConnect">🔗 Conectar Google Health</button>
+            <button type="button" class="btn sm" id="btnGhSyncNow" hidden>↻ Sincronizar agora</button>
+            <button type="button" class="btn sm danger" id="btnGhDisconnect" hidden>Desconectar</button>
+          </div>
+          <details style="margin-top:6px;border-top:1px solid var(--line);padding-top:10px">
+            <summary style="font-size:13px;font-weight:600;cursor:pointer">Como gerar seu Client ID gratuito (4 passos)</summary>
+            <ol class="sub" style="margin:8px 0 0;padding-left:18px;line-height:1.55">
+              <li>Acesse <b>console.cloud.google.com</b>, crie um projeto e ative a <b>Google Health API</b>.</li>
+              <li>Em <b>APIs e serviços &gt; Tela de permissão OAuth</b>, escolha <b>Externo</b> (modo Teste) e adicione seu e-mail do Google em <b>Usuários de teste</b>.</li>
+              <li>Em <b>Credenciais &gt; Criar credenciais &gt; ID do cliente OAuth</b>, selecione <b>Aplicativo da Web</b> e adicione a origem atual (<code id="ghOriginHint"></code>) em <b>Origens JavaScript autorizadas</b>.</li>
+              <li>Copie o <b>ID do cliente</b> (<code>...apps.googleusercontent.com</code>), cole acima e clique em <b>Conectar Google Health</b>.</li>
+            </ol>
+          </details>
+        </form>
+      </section>
+
+      <section class="panel" id="cardDietConfig">
+        <div class="panel-head">
+          <div>
+            <h2>Plano Alimentar (Nutricionista)</h2>
+            <div class="sub" id="dietCfgSub">Cole seu plano abaixo ou importe um arquivo <code>.txt</code>; o resultado aparece no Diário abaixo das refeições.</div>
+          </div>
+          <span class="tag" id="dietCfgTag">Sem plano</span>
+        </div>
+        <div class="diet-import-box">
+          <textarea id="dietPasteText" rows="6" placeholder="Cole aqui seu plano alimentar (ex.: Café 07:30 - 2 ovos mexidos, 1 pão francês...)"></textarea>
+          <div class="acts">
+            <button type="button" class="btn primary" id="btnParseDietText">Organizar e Salvar Plano</button>
+            <label class="btn file-btn">
+              📄 Importar arquivo (.txt)
+              <input type="file" id="dietTxtFile" accept=".txt,text/plain" hidden>
+            </label>
+            <button type="button" class="btn danger" id="btnClearDiet" hidden>Remover plano</button>
+          </div>
+        </div>
+      </section>
+
       <section class="panel">
         <h2>Dados &amp; Backup (Saúde)</h2>
         <div class="acts">
@@ -385,7 +475,7 @@
         <label id="lblTargetMeal">Refeição</label>
         <input type="hidden" id="selTargetMeal" value="cafe">
         <div class="meal-picker" id="mealPickerBtns" role="radiogroup" aria-labelledby="lblTargetMeal">
-          <button type="button" class="meal-pick-btn" data-meal="cafe" aria-pressed="true"><span>☕</span><b>Café da Manhã</b></button>
+          <button type="button" class="meal-pick-btn" data-meal="cafe" aria-pressed="true"><span>☕</span><b>Café</b></button>
           <button type="button" class="meal-pick-btn" data-meal="almoco" aria-pressed="false"><span>🍽️</span><b>Almoço</b></button>
           <button type="button" class="meal-pick-btn" data-meal="lanche" aria-pressed="false"><span>🥪</span><b>Lanches</b></button>
           <button type="button" class="meal-pick-btn" data-meal="jantar" aria-pressed="false"><span>🌙</span><b>Jantar</b></button>
@@ -491,6 +581,74 @@
           <button type="submit" class="btn primary">Registrar Alimento</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- MODAL REGISTRAR EXERCÍCIO -->
+  <div class="ov" id="mdWorkout" hidden role="dialog" aria-modal="true" aria-labelledby="mdWorkoutT">
+    <div class="dlg">
+      <div class="dlg-head">
+        <h2 id="mdWorkoutT">Registrar Exercício</h2>
+        <button type="button" class="btn sm" id="btnCloseWorkout" aria-label="Fechar">✕</button>
+      </div>
+
+      <form id="wtab-manual">
+        <div class="fld">
+          <label>Modalidade</label>
+          <input type="hidden" id="inWorkoutType" value="musculacao">
+          <div class="ex-type-grid" id="exTypeBtns" role="radiogroup" aria-label="Modalidade do exercício">
+            <button type="button" class="meal-pick-btn" data-ex-type="musculacao" aria-pressed="true"><span>🏋️</span><b>Musculação</b></button>
+            <button type="button" class="meal-pick-btn" data-ex-type="corrida" aria-pressed="false"><span>🏃</span><b>Corrida</b></button>
+            <button type="button" class="meal-pick-btn" data-ex-type="caminhada" aria-pressed="false"><span>🚶</span><b>Caminhada</b></button>
+            <button type="button" class="meal-pick-btn" data-ex-type="ciclismo" aria-pressed="false"><span>🚴</span><b>Ciclismo</b></button>
+            <button type="button" class="meal-pick-btn" data-ex-type="natacao" aria-pressed="false"><span>🏊</span><b>Natação</b></button>
+            <button type="button" class="meal-pick-btn" data-ex-type="outro" aria-pressed="false"><span>⚡</span><b>Cardio / Outro</b></button>
+          </div>
+        </div>
+
+        <div class="fld">
+          <label for="inWorkoutName">Descrição do treino</label>
+          <input type="text" id="inWorkoutName" placeholder="Ex.: Treino A (Peito e Tríceps), Corrida 5 km..." maxlength="72">
+        </div>
+
+        <div class="form-grid">
+          <div class="fld">
+            <label for="inWorkoutMin">Duração (min)</label>
+            <input type="number" id="inWorkoutMin" min="1" max="600" value="45" required>
+          </div>
+          <div class="fld">
+            <label for="inWorkoutKcal">Calorias (kcal)</label>
+            <input type="number" id="inWorkoutKcal" min="0" max="5000" placeholder="Auto">
+          </div>
+          <div class="fld">
+            <label for="inWorkoutKm">Distância (km — opcional)</label>
+            <input type="number" id="inWorkoutKm" min="0" max="300" step="0.1" placeholder="0,0">
+          </div>
+          <div class="fld">
+            <label for="inWorkoutSteps">Passos (opcional)</label>
+            <input type="number" id="inWorkoutSteps" min="0" max="100000" placeholder="0">
+          </div>
+        </div>
+
+        <div class="acts" style="justify-content:flex-end;margin-top:12px">
+          <button type="submit" class="btn primary">Registrar Treino</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL EDITAR REFEIÇÃO -->
+  <div class="ov" id="mdEditMeal" hidden role="dialog" aria-modal="true" aria-labelledby="mdEditMealT">
+    <div class="dlg">
+      <div class="dlg-head">
+        <h2 id="mdEditMealT">Editar Refeição</h2>
+        <button type="button" class="btn sm" id="btnCloseEditMeal" aria-label="Fechar">✕</button>
+      </div>
+      <div id="editMealList" class="edit-meal-list"></div>
+      <div class="acts" style="justify-content:space-between;margin-top:14px">
+        <button type="button" class="btn sm" id="btnEditMealAddMore">+ Registrar Alimento</button>
+        <button type="button" class="btn sm primary" id="btnSaveEditMeal">Salvar alterações</button>
+      </div>
     </div>
   </div>
 

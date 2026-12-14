@@ -1409,3 +1409,210 @@ textarea {
     justify-content: flex-end;
   }
 }
+
+/* Botão Editar na refeição (lápis + texto no desktop, só lápis no mobile) */
+.meal-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 9999px;
+  border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  flex: none;
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+
+.meal-edit-btn:hover {
+  border-color: var(--brand);
+  color: var(--ink);
+  background: var(--surface-alt, var(--bg));
+}
+
+.meal-edit-btn svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+@media (max-width: 640px) {
+  .meal-edit-btn {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+  }
+
+  .meal-edit-lbl {
+    display: none;
+  }
+}
+
+/* Modal Editar Refeição */
+.edit-meal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 55dvh;
+  overflow-y: auto;
+}
+
+.edit-meal-item {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--surface-alt, var(--bg));
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.edit-meal-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.edit-meal-top input {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.edit-meal-nums {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.edit-meal-nums label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.edit-meal-nums input {
+  padding: 7px 9px;
+  font-size: 13px;
+}
+
+/* Plano Alimentar somente texto no Diário */
+.diet-readonly-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.diet-text-block {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-alt, var(--bg));
+  border: 1px solid var(--line);
+}
+
+.diet-text-block h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.diet-text-block ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--ink);
+  line-height: 1.45;
+}
+
+/* Aba Exercícios (Estilo V22) */
+.ex-type-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.ex-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ex-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: var(--surface-alt, var(--bg));
+  border: 1px solid var(--line);
+}
+
+.ex-row-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ex-ico {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--brand) 14%, var(--surface));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  flex: none;
+}
+
+.ex-meta {
+  min-width: 0;
+}
+
+.ex-meta b {
+  display: block;
+  font-size: 13.5px;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.ex-meta small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.ex-row-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.ex-kcal-badge {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--brand);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 540px) {
+  .ex-type-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

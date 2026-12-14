@@ -4,13 +4,22 @@
   var STORAGE_KEY = "saude_controle_v1";
   var LEGACY_KEY = "segue_a_nutri_v2";
   var GEMINI_CFG_KEY = "saude_gemini_cfg_v1";
+  var GHEALTH_CFG_KEY = "saude_ghealth_cfg_v1";
+  var GHEALTH_SCOPE = "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly";
+  var GHEALTH_BASE = "https://health.googleapis.com/v4/users/me/dataTypes";
 
   var MEAL_META = [
-    { key: "cafe", label: "Café da Manhã" },
+    { key: "cafe", label: "Café" },
     { key: "almoco", label: "Almoço" },
     { key: "lanche", label: "Lanches" },
     { key: "jantar", label: "Jantar" }
   ];
+
+  var PENCIL_SVG =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M12 20h9"/>' +
+      '<path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>' +
+    "</svg>";
 
   function todayISO() {
     var d = new Date();
@@ -43,7 +52,7 @@
   }
 
   function emptyDay() {
-    return { water: 0, meals: { cafe: [], almoco: [], lanche: [], jantar: [] } };
+    return { water: 0, steps: 0, workouts: [], meals: { cafe: [], almoco: [], lanche: [], jantar: [] } };
   }
 
   function defaultWaterReminder() {
@@ -94,7 +103,7 @@
       selectedDate: t,
       activeTab: "diary",
       profile: { sex: "male", age: 28, weight: 74, height: 175, activity: 1.375, goal: "maintain" },
-      targets: { kcal: 2100, protein: 145, carbs: 220, fat: 65, water: 3000 },
+      targets: { kcal: 2100, protein: 145, carbs: 220, fat: 65, water: 3000, steps: 8000 },
       days: days,
       weightHistory: [{ date: shiftISO(t, -7), weight: 74.6 }, { date: t, weight: 74.0 }],
       customFoods: [],
@@ -128,7 +137,8 @@
         if (parsed && parsed.targets && parsed.days) {
           parsed.selectedDate = todayISO();
           if (!parsed.days[parsed.selectedDate]) parsed.days[parsed.selectedDate] = emptyDay();
-          if (!["diary", "progress", "dieta", "profile"].includes(parsed.activeTab)) parsed.activeTab = "diary";
+          if (!["diary", "exercises", "progress", "profile"].includes(parsed.activeTab)) parsed.activeTab = "diary";
+          if (!parsed.targets.steps) parsed.targets.steps = 8000;
           if (!Array.isArray(parsed.weightHistory)) parsed.weightHistory = [];
           if (!Array.isArray(parsed.customFoods)) parsed.customFoods = [];
           if (!parsed.dietChecks) parsed.dietChecks = {};
@@ -185,28 +195,37 @@
 
   /* Navegação */
   var TAB_INFO = {
-    diary: { title: "Diário", sub: "Acompanhe calorias, macronutrientes, água e refeições do dia." },
+    diary: { title: "Diário", sub: "Acompanhe calorias, macronutrientes, água, refeições e seu plano do dia." },
+    exercises: { title: "Exercícios", sub: "Acompanhe treinos, passos, gasto calórico e sincronização automática com o Google Health." },
     progress: { title: "Progresso", sub: "Veja sua consistência semanal de calorias e evolução de peso." },
-    dieta: { title: "Plano Alimentar", sub: "Organize as refeições do seu plano para registrar no diário." },
-    profile: { title: "Ajustes", sub: "Calcule suas metas nutricionais e gerencie seus dados." }
+    profile: { title: "Ajustes", sub: "Calcule suas metas, configure hidratação, IA Gemini, Google Health e plano alimentar." }
   };
 
   function switchTab(tab) {
+    if (!TAB_INFO[tab]) tab = "diary";
     state.activeTab = tab;
     saveState();
     Object.keys(TAB_INFO).forEach(function (k) {
-      document.getElementById("view-" + k).hidden = k !== tab;
+      var viewEl = document.getElementById("view-" + k);
+      if (viewEl) viewEl.hidden = k !== tab;
     });
     document.querySelectorAll("#saudeTabs .tab").forEach(function (b) {
       b.setAttribute("aria-selected", String(b.dataset.tab === tab));
     });
     document.getElementById("saudeTitle").textContent = TAB_INFO[tab].title;
     document.getElementById("saudeSub").textContent = TAB_INFO[tab].sub;
-    document.getElementById("dateControls").hidden = tab !== "diary";
+    document.getElementById("dateControls").hidden = (tab !== "diary" && tab !== "exercises");
+    var btnAddFood = document.getElementById("btnAddFoodTop");
+    var btnAddWorkout = document.getElementById("btnAddWorkoutTop");
+    if (btnAddFood) btnAddFood.hidden = tab === "exercises";
+    if (btnAddWorkout) btnAddWorkout.hidden = tab !== "exercises";
 
     if (tab === "diary") renderDiary();
+    else if (tab === "exercises") {
+      renderExercises();
+      maybeAutoSyncGoogleHealth();
+    }
     else if (tab === "progress") renderProgress();
-    else if (tab === "dieta") renderDiet();
     else if (tab === "profile") renderProfile();
   }
 
@@ -273,7 +292,6 @@
                   "<b>" + esc(it.name) + "</b>" +
                   "<small>" + Math.round(it.grams) + "g • " + Math.round(it.kcal) + " kcal • P " + it.protein + "g</small>" +
                 "</div>" +
-                '<button type="button" class="btn sm danger" data-del-meal="' + m.key + '" data-del-id="' + esc(it.id) + '" aria-label="Remover item">✕</button>' +
               "</div>"
             );
           }).join("")
@@ -283,28 +301,36 @@
         '<article class="meal-card">' +
           '<div class="meal-head">' +
             "<h3>" + m.label + " (" + Math.round(mkcal) + " kcal)</h3>" +
-            '<button type="button" class="btn sm" data-open-meal="' + m.key + '">+ Adicionar</button>' +
+            '<button type="button" class="meal-edit-btn" data-edit-meal="' + m.key + '" title="Editar ' + m.label + '" aria-label="Editar ' + m.label + '">' +
+              PENCIL_SVG +
+              '<span class="meal-edit-lbl">Editar</span>' +
+            "</button>" +
           "</div>" +
           '<div class="meal-list">' + rowsHtml + "</div>" +
         "</article>"
       );
     }).join("");
+
+    renderDiet();
   }
 
   document.getElementById("btnPrevDay").addEventListener("click", function () {
     state.selectedDate = shiftISO(state.selectedDate, -1);
     saveState();
-    renderDiary();
+    if (state.activeTab === "exercises") renderExercises();
+    else renderDiary();
   });
   document.getElementById("btnNextDay").addEventListener("click", function () {
     state.selectedDate = shiftISO(state.selectedDate, 1);
     saveState();
-    renderDiary();
+    if (state.activeTab === "exercises") renderExercises();
+    else renderDiary();
   });
   document.getElementById("btnToday").addEventListener("click", function () {
     state.selectedDate = todayISO();
     saveState();
-    renderDiary();
+    if (state.activeTab === "exercises") renderExercises();
+    else renderDiary();
   });
 
   document.querySelector(".water-btns").addEventListener("click", function (ev) {
@@ -317,21 +343,140 @@
     renderDiary();
   });
 
-  document.getElementById("mealsContainer").addEventListener("click", function (ev) {
-    var openBtn = ev.target.closest("[data-open-meal]");
-    if (openBtn) {
-      openFoodModal(openBtn.dataset.openMeal);
+  /* Modal Editar Refeição */
+  var mdEditMeal = document.getElementById("mdEditMeal");
+  var editingMealKey = null;
+  var editingMealDraft = [];
+
+  function mealLabelByKey(key) {
+    var m = MEAL_META.find(function (x) { return x.key === key; });
+    return m ? m.label : "Refeição";
+  }
+
+  function renderEditMealModal() {
+    var listEl = document.getElementById("editMealList");
+    var saveBtn = document.getElementById("btnSaveEditMeal");
+    if (!editingMealDraft.length) {
+      listEl.innerHTML = '<div class="sub" style="padding:12px 0;text-align:center">Nenhum alimento registrado nesta refeição ainda.</div>';
+      if (saveBtn) saveBtn.textContent = "Concluir";
       return;
     }
-    var delBtn = ev.target.closest("[data-del-id]");
-    if (delBtn) {
-      var mealKey = delBtn.dataset.delMeal;
-      var id = delBtn.dataset.delId;
-      var day = curDay();
-      day.meals[mealKey] = (day.meals[mealKey] || []).filter(function (x) { return x.id !== id; });
-      saveState();
-      renderDiary();
+    if (saveBtn) saveBtn.textContent = "Salvar alterações";
+    listEl.innerHTML = editingMealDraft.map(function (it, idx) {
+      return (
+        '<div class="edit-meal-item" data-em-idx="' + idx + '">' +
+          '<div class="edit-meal-top">' +
+            '<input type="text" data-em-field="name" value="' + esc(it.name) + '" aria-label="Nome do alimento">' +
+            '<button type="button" class="btn sm danger" data-em-del="' + idx + '" aria-label="Remover item">✕</button>' +
+          "</div>" +
+          '<div class="edit-meal-nums">' +
+            '<label>Porção (g/ml)<input type="number" min="1" step="1" data-em-field="grams" value="' + Math.round(it.grams) + '"></label>' +
+            '<label>Calorias (kcal)<input type="number" min="0" step="1" data-em-field="kcal" value="' + Math.round(it.kcal) + '"></label>' +
+          "</div>" +
+        "</div>"
+      );
+    }).join("");
+  }
+
+  function openEditMealModal(mealKey) {
+    editingMealKey = mealKey;
+    var list = (curDay().meals[mealKey] || []);
+    editingMealDraft = list.map(function (it) {
+      return Object.assign({}, it, {
+        _origGrams: Math.max(1, Number(it.grams) || 100),
+        _origKcal: Math.max(0, Number(it.kcal) || 0),
+        _origProtein: Math.max(0, Number(it.protein) || 0),
+        _origCarbs: Math.max(0, Number(it.carbs) || 0),
+        _origFat: Math.max(0, Number(it.fat) || 0)
+      });
+    });
+    document.getElementById("mdEditMealT").textContent = "Editar " + mealLabelByKey(mealKey);
+    renderEditMealModal();
+    mdEditMeal.hidden = false;
+  }
+
+  function closeEditMealModal() {
+    mdEditMeal.hidden = true;
+    editingMealKey = null;
+    editingMealDraft = [];
+  }
+
+  document.getElementById("mealsContainer").addEventListener("click", function (ev) {
+    var editBtn = ev.target.closest("[data-edit-meal]");
+    if (editBtn) {
+      openEditMealModal(editBtn.dataset.editMeal);
     }
+  });
+
+  document.getElementById("editMealList").addEventListener("input", function (ev) {
+    var row = ev.target.closest("[data-em-idx]");
+    if (!row) return;
+    var idx = Number(row.dataset.emIdx);
+    var field = ev.target.dataset.emField;
+    var item = editingMealDraft[idx];
+    if (!item || !field) return;
+
+    if (field === "name") {
+      item.name = ev.target.value;
+    } else if (field === "grams") {
+      var parsedG = Number(ev.target.value);
+      if (!parsedG || parsedG <= 0) return;
+      var ratio = parsedG / (item._origGrams || 100);
+      item.grams = Math.round(parsedG);
+      item.kcal = Math.max(0, Math.round((item._origKcal || 0) * ratio));
+      item.protein = Math.max(0, Math.round((item._origProtein || 0) * ratio * 10) / 10);
+      item.carbs = Math.max(0, Math.round((item._origCarbs || 0) * ratio * 10) / 10);
+      item.fat = Math.max(0, Math.round((item._origFat || 0) * ratio * 10) / 10);
+      var kcalIn = row.querySelector('[data-em-field="kcal"]');
+      if (kcalIn) kcalIn.value = item.kcal;
+    } else if (field === "kcal") {
+      item.kcal = Math.max(0, Math.round(Number(ev.target.value) || 0));
+    }
+  });
+
+  document.getElementById("editMealList").addEventListener("click", function (ev) {
+    var delBtn = ev.target.closest("[data-em-del]");
+    if (!delBtn) return;
+    var idx = Number(delBtn.dataset.emDel);
+    if (!isNaN(idx)) {
+      editingMealDraft.splice(idx, 1);
+      renderEditMealModal();
+    }
+  });
+
+  document.getElementById("btnSaveEditMeal").addEventListener("click", function () {
+    if (!editingMealKey) return;
+    curDay().meals[editingMealKey] = editingMealDraft
+      .filter(function (it) { return String(it.name || "").trim(); })
+      .map(function (it) {
+        return {
+          id: it.id || uid("item_"),
+          name: String(it.name).trim(),
+          grams: Math.max(1, Math.round(Number(it.grams) || 100)),
+          kcal: Math.max(0, Math.round(Number(it.kcal) || 0)),
+          protein: Math.max(0, Number(it.protein) || 0),
+          carbs: Math.max(0, Number(it.carbs) || 0),
+          fat: Math.max(0, Number(it.fat) || 0)
+        };
+      });
+    saveState();
+    closeEditMealModal();
+    renderDiary();
+    showToast("Refeição atualizada!");
+  });
+
+  document.getElementById("btnEditMealAddMore").addEventListener("click", function () {
+    var target = editingMealKey || "cafe";
+    closeEditMealModal();
+    openFoodModal(target);
+  });
+
+  document.getElementById("btnCloseEditMeal").addEventListener("click", closeEditMealModal);
+  mdEditMeal.addEventListener("click", function (ev) {
+    if (ev.target === mdEditMeal) closeEditMealModal();
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && !mdEditMeal.hidden) closeEditMealModal();
   });
 
   /* Progresso */
@@ -469,12 +614,14 @@
 
       var isHeader = /^(caf[eé]|desjejum|lanche|almo[cç]o|jantar|ceia|p[oó]s[-\s]?treino|pr[eé][-\s]?treino)/i.test(line);
       if (isHeader) {
-        var parts = line.split(/[-–:]/);
-        var title = parts[0].trim();
+        /* Evita quebrar horários como 07:30 ao separar título dos alimentos */
+        var sepMatch = line.match(/\s+[-–]\s+|:\s+/);
+        var title = sepMatch ? line.slice(0, sepMatch.index).trim() : line.trim();
+        var rest = sepMatch ? line.slice(sepMatch.index + sepMatch[0].length).trim() : "";
         curMeal = { id: uid("dm_"), title: title, targetMealKey: guessMealKey(title), items: [] };
         meals.push(curMeal);
-        if (parts.length > 1 && parts.slice(1).join(" ").trim()) {
-          parts.slice(1).join(" ").split(/,|;/).forEach(function (itemStr) {
+        if (rest) {
+          rest.split(/,|;/).forEach(function (itemStr) {
             var clean = itemStr.trim();
             if (clean) curMeal.items.push(clean);
           });
@@ -493,19 +640,25 @@
 
   function renderDiet() {
     var plan = state.dietPlan;
-    document.getElementById("dietEmptyCard").hidden = !!plan;
-    document.getElementById("dietActiveWrap").hidden = !plan;
+    var diaryEmpty = document.getElementById("dietDiaryEmpty");
+    var activeWrap = document.getElementById("dietActiveWrap");
+    var cfgTag = document.getElementById("dietCfgTag");
+    var clearBtn = document.getElementById("btnClearDiet");
+
+    if (cfgTag) {
+      cfgTag.textContent = plan ? ((plan.meals || []).length + " refeições") : "Sem plano";
+      cfgTag.className = "tag " + (plan ? "green" : "");
+    }
+    if (clearBtn) clearBtn.hidden = !plan;
+    if (diaryEmpty) diaryEmpty.hidden = !!plan;
+    if (activeWrap) activeWrap.hidden = !plan;
+
+    document.getElementById("dietTitle").textContent = (plan && plan.title) || "Plano Alimentar";
+    document.getElementById("dietMeta").textContent = plan
+      ? (plan.meals || []).length + " refeições organizadas • somente leitura"
+      : "Baseado no plano configurado em Ajustes";
+
     if (!plan) return;
-
-    document.getElementById("dietTitle").textContent = plan.title || "Plano Alimentar";
-    document.getElementById("dietMeta").textContent = (plan.meals || []).length + " refeições organizadas";
-
-    ["meals", "supps", "notes"].forEach(function (k) {
-      document.getElementById("dsub-" + k).hidden = k !== activeDietSub;
-    });
-    document.querySelectorAll("#dietSubTabs .tab").forEach(function (b) {
-      b.setAttribute("aria-selected", String(b.dataset.dsub === activeDietSub));
-    });
 
     var mealsEl = document.getElementById("dsub-meals");
     mealsEl.innerHTML = (plan.meals || []).length
@@ -514,7 +667,6 @@
             '<article class="meal-card">' +
               '<div class="meal-head">' +
                 "<h3>" + esc(m.title) + "</h3>" +
-                '<button type="button" class="btn sm primary" data-log-dmeal="' + esc(m.id) + '">+ Registrar</button>' +
               "</div>" +
               '<div class="meal-list">' +
                 m.items.map(function (it) { return '<div class="food-row"><span>' + esc(it) + "</span></div>"; }).join("") +
@@ -522,43 +674,43 @@
             "</article>"
           );
         }).join("")
-      : '<div class="panel">Nenhuma refeição encontrada no plano.</div>';
+      : '<div class="sub">Nenhuma refeição encontrada no plano.</div>';
 
-    var t = todayISO();
-    var checks = state.dietChecks[t] || {};
     var suppsEl = document.getElementById("dsub-supps");
-    suppsEl.innerHTML = (plan.supplements || []).length
-      ? plan.supplements.map(function (s, idx) {
-          var checked = !!checks["s_" + idx];
-          return (
-            '<label class="supp-row">' +
-              "<span>" + esc(s) + "</span>" +
-              '<input type="checkbox" data-supp-idx="' + idx + '" ' + (checked ? "checked" : "") + ">" +
-            "</label>"
-          );
-        }).join("")
-      : '<div class="sub">Nenhum suplemento listado no plano.</div>';
+    if ((plan.supplements || []).length) {
+      suppsEl.hidden = false;
+      suppsEl.innerHTML =
+        "<h3>Suplementos</h3><ul>" +
+        plan.supplements.map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("") +
+        "</ul>";
+    } else {
+      suppsEl.hidden = true;
+      suppsEl.innerHTML = "";
+    }
 
     var notesEl = document.getElementById("dsub-notes");
-    notesEl.innerHTML = (plan.notes || []).length
-      ? "<ul style='margin:0;padding-left:18px'>" + plan.notes.map(function (n) { return "<li>" + esc(n) + "</li>"; }).join("") + "</ul>"
-      : '<div class="sub">Nenhuma orientação extra listada.</div>';
+    if ((plan.notes || []).length) {
+      notesEl.hidden = false;
+      notesEl.innerHTML =
+        "<h3>Orientações</h3><ul>" +
+        plan.notes.map(function (n) { return "<li>" + esc(n) + "</li>"; }).join("") +
+        "</ul>";
+    } else {
+      notesEl.hidden = true;
+      notesEl.innerHTML = "";
+    }
   }
-
-  document.getElementById("dietSubTabs").addEventListener("click", function (ev) {
-    var b = ev.target.closest("[data-dsub]");
-    if (!b) return;
-    activeDietSub = b.dataset.dsub;
-    renderDiet();
-  });
 
   document.getElementById("btnParseDietText").addEventListener("click", function () {
     var txt = document.getElementById("dietPasteText").value.trim();
-    if (!txt) return;
+    if (!txt) {
+      showToast("Cole o texto do plano alimentar primeiro.");
+      return;
+    }
     state.dietPlan = parseSimpleDietText(txt);
     saveState();
     renderDiet();
-    showToast("Plano alimentar organizado!");
+    showToast("Plano salvo! Já está visível no Diário.");
   });
 
   document.getElementById("dietTxtFile").addEventListener("change", function (ev) {
@@ -570,16 +722,10 @@
       state.dietPlan = parseSimpleDietText(String(r.result || ""));
       saveState();
       renderDiet();
-      showToast("Plano importado!");
+      showToast("Plano importado! Já está visível no Diário.");
     };
     r.readAsText(file);
     ev.target.value = "";
-  });
-
-  document.getElementById("btnReplaceDiet").addEventListener("click", function () {
-    state.dietPlan = null;
-    saveState();
-    renderDiet();
   });
 
   document.getElementById("btnClearDiet").addEventListener("click", function () {
@@ -587,27 +733,640 @@
     state.dietPlan = null;
     saveState();
     renderDiet();
+    showToast("Plano alimentar removido.");
   });
 
-  document.getElementById("dsub-meals").addEventListener("click", function (ev) {
-    var btn = ev.target.closest("[data-log-dmeal]");
-    if (!btn || !state.dietPlan) return;
-    var meal = state.dietPlan.meals.find(function (m) { return m.id === btn.dataset.logDmeal; });
-    if (!meal) return;
-    var parsedItems = parseFoodText(meal.items.join(", "));
-    var day = curDay();
-    parsedItems.forEach(function (it) { day.meals[meal.targetMealKey].push(it); });
-    saveState();
-    showToast("Refeição lançada no Diário!");
-  });
+  /* ==========================================================================
+     ABA EXERCÍCIOS — TREINOS, PASSOS & GOOGLE HEALTH API V4 (SYNC AUTOMÁTICO)
+     ========================================================================== */
+  var EX_TYPES = {
+    musculacao: { label: "Musculação", ico: "🏋️", met: 5.5 },
+    corrida: { label: "Corrida", ico: "🏃", met: 9.0 },
+    caminhada: { label: "Caminhada", ico: "🚶", met: 3.8 },
+    ciclismo: { label: "Ciclismo", ico: "🚴", met: 7.5 },
+    natacao: { label: "Natação", ico: "🏊", met: 8.0 },
+    outro: { label: "Cardio / Outro", ico: "⚡", met: 6.0 }
+  };
 
-  document.getElementById("dsub-supps").addEventListener("change", function (ev) {
-    var cb = ev.target.closest("[data-supp-idx]");
-    if (!cb) return;
+  function loadGHealthCfg() {
+    try {
+      var raw = localStorage.getItem(GHEALTH_CFG_KEY);
+      if (!raw) return { clientId: "", lastSync: 0, connected: false };
+      var p = JSON.parse(raw);
+      return {
+        clientId: String((p && p.clientId) || "").trim(),
+        lastSync: Number(p && p.lastSync) || 0,
+        connected: !!(p && p.connected)
+      };
+    } catch (e) {
+      return { clientId: "", lastSync: 0, connected: false };
+    }
+  }
+
+  var ghCfg = loadGHealthCfg();
+  var ghAccessToken = "";
+  var ghTokenExpiresAt = 0;
+  var ghSyncing = false;
+
+  function saveGHealthCfg() {
+    try {
+      localStorage.setItem(GHEALTH_CFG_KEY, JSON.stringify(ghCfg));
+    } catch (e) {}
+  }
+
+  function fmtSyncClock(ts) {
+    if (!ts) return "";
+    var d = new Date(ts);
+    return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  }
+
+  function renderGHealthUI(msgText, msgKind) {
+    var originHint = document.getElementById("ghOriginHint");
+    if (originHint) {
+      var org = (window.location && window.location.origin && window.location.origin !== "null")
+        ? window.location.origin
+        : "https://seu-dominio";
+      originHint.textContent = org;
+    }
+
+    var inp = document.getElementById("inGhClientId");
+    if (inp && document.activeElement !== inp) {
+      inp.value = ghCfg.clientId || "";
+    }
+
+    var tag = document.getElementById("ghStatusTag");
+    var btnConn = document.getElementById("btnGhConnect");
+    var btnSyncNow = document.getElementById("btnGhSyncNow");
+    var btnDisc = document.getElementById("btnGhDisconnect");
+    var msgEl = document.getElementById("ghCfgMsg");
+    var btnQuick = document.getElementById("btnGHealthSyncQuick");
+
+    var hasClient = !!(ghCfg.clientId && ghCfg.clientId.indexOf(".apps.googleusercontent.com") !== -1);
+    var isConn = hasClient && ghCfg.connected;
+
+    if (tag) {
+      if (ghSyncing) {
+        tag.textContent = "Sincronizando...";
+        tag.className = "tag blue";
+      } else if (isConn) {
+        tag.textContent = ghCfg.lastSync ? ("Conectado • " + fmtSyncClock(ghCfg.lastSync)) : "Conectado";
+        tag.className = "tag green";
+      } else if (hasClient) {
+        tag.textContent = "Pronto p/ conectar";
+        tag.className = "tag blue";
+      } else {
+        tag.textContent = "Desconectado";
+        tag.className = "tag";
+      }
+    }
+
+    if (btnConn) {
+      btnConn.textContent = isConn ? "🔗 Reconectar conta" : "🔗 Conectar Google Health";
+      btnConn.disabled = ghSyncing;
+    }
+    if (btnSyncNow) {
+      btnSyncNow.hidden = !hasClient;
+      btnSyncNow.disabled = ghSyncing;
+      btnSyncNow.textContent = ghSyncing ? "↻ Sincronizando..." : "↻ Sincronizar agora";
+    }
+    if (btnDisc) {
+      btnDisc.hidden = !(hasClient || ghCfg.connected);
+      btnDisc.disabled = ghSyncing;
+    }
+
+    if (msgEl) {
+      msgEl.className = "ai-cfg-msg" + (msgKind === "ok" ? " ok" : msgKind === "err" ? " err" : "");
+      if (msgText) {
+        msgEl.textContent = msgText;
+      } else if (isConn) {
+        msgEl.textContent = "Sincronização automática ativa ao abrir Exercícios" +
+          (ghCfg.lastSync ? (" (última às " + fmtSyncClock(ghCfg.lastSync) + ").") : ".");
+      } else {
+        msgEl.textContent = "Gratuito para uso pessoal (modo Teste no Google Cloud, sem custo até 100 usuários).";
+      }
+    }
+
+    if (btnQuick) {
+      btnQuick.disabled = ghSyncing;
+      if (ghSyncing) {
+        btnQuick.textContent = "↻ Sincronizando...";
+      } else if (isConn) {
+        btnQuick.textContent = "↻ Google Health" + (ghCfg.lastSync ? (" • " + fmtSyncClock(ghCfg.lastSync)) : "");
+      } else {
+        btnQuick.textContent = "🔗 Conectar Google Health";
+      }
+    }
+  }
+
+  function requestGHealthToken(silent) {
+    return new Promise(function (resolve, reject) {
+      if (!ghCfg.clientId || ghCfg.clientId.indexOf(".apps.googleusercontent.com") === -1) {
+        reject(new Error("Informe um OAuth 2.0 Client ID válido (.apps.googleusercontent.com) em Ajustes."));
+        return;
+      }
+      if (ghAccessToken && Date.now() < ghTokenExpiresAt - 60000) {
+        resolve(ghAccessToken);
+        return;
+      }
+      if (!window.google || !window.google.accounts || !window.google.accounts.oauth2) {
+        reject(new Error("Serviço de login Google ainda carregando ou sem internet. Tente novamente em instantes."));
+        return;
+      }
+      try {
+        var client = window.google.accounts.oauth2.initTokenClient({
+          client_id: ghCfg.clientId,
+          scope: GHEALTH_SCOPE,
+          callback: function (resp) {
+            if (!resp || resp.error || !resp.access_token) {
+              var errCode = (resp && (resp.error_description || resp.error)) || "Autorização cancelada";
+              reject(new Error(errCode));
+              return;
+            }
+            ghAccessToken = resp.access_token;
+            ghTokenExpiresAt = Date.now() + (Number(resp.expires_in) || 3500) * 1000;
+            ghCfg.connected = true;
+            saveGHealthCfg();
+            resolve(ghAccessToken);
+          },
+          error_callback: function (err) {
+            reject(new Error((err && (err.message || err.type)) || "Popup OAuth fechado ou bloqueado pelo navegador."));
+          }
+        });
+        client.requestAccessToken({ prompt: silent ? "" : "consent" });
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+
+  function mapGoogleExerciseType(rawType) {
+    var t = String(rawType || "").toUpperCase();
+    if (t.indexOf("RUN") !== -1 || t.indexOf("JOG") !== -1) return { key: "corrida", label: "Corrida" };
+    if (t.indexOf("WALK") !== -1 || t.indexOf("HIKE") !== -1) return { key: "caminhada", label: "Caminhada" };
+    if (t.indexOf("BIK") !== -1 || t.indexOf("CYCL") !== -1 || t.indexOf("SPIN") !== -1) return { key: "ciclismo", label: "Ciclismo" };
+    if (t.indexOf("SWIM") !== -1) return { key: "natacao", label: "Natação" };
+    if (t.indexOf("STRENGTH") !== -1 || t.indexOf("WEIGHT") !== -1 || t.indexOf("CALISTHEN") !== -1 || t.indexOf("GYM") !== -1) {
+      return { key: "musculacao", label: "Musculação" };
+    }
+    var pretty = t ? t.replace(/_/g, " ").toLowerCase().replace(/(^|\s)\S/g, function (c) { return c.toUpperCase(); }) : "Atividade";
+    return { key: "outro", label: pretty };
+  }
+
+  function civilDateToIso(dateObj) {
+    if (!dateObj || !dateObj.year || !dateObj.month || !dateObj.day) return "";
+    return String(dateObj.year).padStart(4, "0") + "-" +
+      String(dateObj.month).padStart(2, "0") + "-" +
+      String(dateObj.day).padStart(2, "0");
+  }
+
+  function isoFromTimestamp(tsStr) {
+    if (!tsStr) return "";
+    var d = new Date(tsStr);
+    if (isNaN(d.getTime())) return String(tsStr).slice(0, 10);
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+
+  async function ghApiFetch(url, token, method, body) {
+    var opts = {
+      method: method || "GET",
+      headers: {
+        Authorization: "Bearer " + token,
+        Accept: "application/json"
+      }
+    };
+    if (body !== undefined) {
+      opts.headers["Content-Type"] = "application/json";
+      opts.body = JSON.stringify(body);
+    }
+    var res = await fetch(url, opts);
+    var json = await res.json().catch(function () { return null; });
+    if (res.status === 401) {
+      ghAccessToken = "";
+      ghTokenExpiresAt = 0;
+    }
+    if (!res.ok) {
+      var detail = (json && json.error && json.error.message) || ("HTTP " + res.status);
+      var err = new Error(detail);
+      err.status = res.status;
+      throw err;
+    }
+    return json || {};
+  }
+
+  async function syncGoogleHealth(silent) {
+    if (ghSyncing) return;
+    ghSyncing = true;
+    var finalMsg = "";
+    var finalKind = "";
+    renderGHealthUI(silent ? "" : "Conectando à Google Health API...", "");
+    try {
+      var token = await requestGHealthToken(!!silent);
+      var today = todayISO();
+      var startIso = shiftISO(today, -13);
+      var stepsDaysUpdated = 0;
+      var workoutsSynced = 0;
+
+      // 1) Passos (dailyRollUp com fallback para listagem de dataPoints)
+      try {
+        var stepsRollup = await ghApiFetch(
+          GHEALTH_BASE + "/steps/dataPoints:dailyRollUp",
+          token,
+          "POST",
+          {
+            windowSizeDays: 1,
+            filter: 'steps.interval.civil_start_time >= "' + startIso + 'T00:00:00"'
+          }
+        );
+        var sList = Array.isArray(stepsRollup.rollupDataPoints) ? stepsRollup.rollupDataPoints : [];
+        sList.forEach(function (pt) {
+          var iso = civilDateToIso(pt.civilStartTime && pt.civilStartTime.date) ||
+            isoFromTimestamp(pt.startTime || (pt.civilStartTime && pt.civilStartTime.dateTime));
+          var cnt = Number(pt.steps && (pt.steps.countSum || pt.steps.count)) || 0;
+          if (/^\d{4}-\d{2}-\d{2}$/.test(iso) && cnt > 0) {
+            if (!state.days[iso]) state.days[iso] = emptyDay();
+            var d = ensureDayExercises(state.days[iso]);
+            d.steps = Math.max(d.steps, Math.round(cnt));
+            stepsDaysUpdated++;
+          }
+        });
+      } catch (stepErr) {
+        if (stepErr && stepErr.status === 401) throw stepErr;
+        try {
+          var stepsRaw = await ghApiFetch(GHEALTH_BASE + "/steps/dataPoints?pageSize=200", token, "GET");
+          var byDay = {};
+          (stepsRaw.dataPoints || []).forEach(function (dp) {
+            var st = dp.steps || {};
+            var iso = isoFromTimestamp(st.interval && st.interval.startTime);
+            var cnt = Number(st.count) || 0;
+            if (/^\d{4}-\d{2}-\d{2}$/.test(iso) && iso >= startIso && cnt > 0) {
+              byDay[iso] = (byDay[iso] || 0) + cnt;
+            }
+          });
+          Object.keys(byDay).forEach(function (iso) {
+            if (!state.days[iso]) state.days[iso] = emptyDay();
+            var d = ensureDayExercises(state.days[iso]);
+            d.steps = Math.max(d.steps, Math.round(byDay[iso]));
+            stepsDaysUpdated++;
+          });
+        } catch (fallbackErr) {
+          if (fallbackErr && fallbackErr.status === 401) throw fallbackErr;
+        }
+      }
+
+      // 2) Calorias ativas diárias (dailyRollUp)
+      try {
+        var kcalRollup = await ghApiFetch(
+          GHEALTH_BASE + "/active-energy-burned/dataPoints:dailyRollUp",
+          token,
+          "POST",
+          {
+            windowSizeDays: 1,
+            filter: 'active_energy_burned.interval.civil_start_time >= "' + startIso + 'T00:00:00"'
+          }
+        );
+        (kcalRollup.rollupDataPoints || []).forEach(function (pt) {
+          var iso = civilDateToIso(pt.civilStartTime && pt.civilStartTime.date) ||
+            isoFromTimestamp(pt.startTime);
+          var kcalSum = Number(pt.activeEnergyBurned && (pt.activeEnergyBurned.kcalSum || pt.activeEnergyBurned.kcal)) || 0;
+          if (/^\d{4}-\d{2}-\d{2}$/.test(iso) && kcalSum > 0) {
+            if (!state.days[iso]) state.days[iso] = emptyDay();
+            var d = ensureDayExercises(state.days[iso]);
+            d.ghActiveKcal = Math.round(kcalSum);
+          }
+        });
+      } catch (kcalErr) {
+        if (kcalErr && kcalErr.status === 401) throw kcalErr;
+      }
+
+      // 3) Treinos / Sessões de Exercício
+      try {
+        var exResp = await ghApiFetch(GHEALTH_BASE + "/exercise/dataPoints?pageSize=100", token, "GET");
+        var cutoff = shiftISO(today, -30);
+        (exResp.dataPoints || []).forEach(function (dp) {
+          var ex = dp.exercise;
+          if (!ex) return;
+          var startTs = ex.interval && ex.interval.startTime;
+          var endTs = ex.interval && ex.interval.endTime;
+          var iso = isoFromTimestamp(startTs);
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || iso < cutoff) return;
+
+          var mins = 30;
+          if (startTs && endTs) {
+            var diffMin = Math.round((new Date(endTs).getTime() - new Date(startTs).getTime()) / 60000);
+            if (diffMin > 0 && diffMin < 1440) mins = diffMin;
+          }
+          var mapped = mapGoogleExerciseType(ex.exerciseType);
+          var metrics = ex.metricsSummary || {};
+          var kcal = Math.round(Number(metrics.caloriesKcal) || 0) || estimateWorkoutKcal(mapped.key, mins);
+          var km = metrics.distanceMillimeters ? Math.round((Number(metrics.distanceMillimeters) / 1000000) * 10) / 10 : 0;
+          var ghId = String(dp.name || ("gh_" + iso + "_" + startTs));
+
+          if (!state.days[iso]) state.days[iso] = emptyDay();
+          var d = ensureDayExercises(state.days[iso]);
+          var rec = {
+            id: uid("gh_"),
+            googleHealthId: ghId,
+            type: mapped.key,
+            name: String(ex.displayName || mapped.label).slice(0, 72),
+            minutes: mins,
+            kcal: kcal,
+            km: km,
+            source: "Google Health"
+          };
+
+          var existingIdx = d.workouts.findIndex(function (w) { return w.googleHealthId === ghId; });
+          if (existingIdx >= 0) {
+            rec.id = d.workouts[existingIdx].id;
+            d.workouts[existingIdx] = rec;
+          } else {
+            d.workouts.unshift(rec);
+          }
+          workoutsSynced++;
+        });
+      } catch (exErr) {
+        if (exErr && exErr.status === 401) throw exErr;
+      }
+
+      ghCfg.connected = true;
+      ghCfg.lastSync = Date.now();
+      saveGHealthCfg();
+      saveState();
+      finalMsg = "Sincronizado às " + fmtSyncClock(ghCfg.lastSync) + ": " +
+        stepsDaysUpdated + " dia(s) de passos e " + workoutsSynced + " treino(s).";
+      finalKind = "ok";
+      if (!silent || stepsDaysUpdated > 0 || workoutsSynced > 0) {
+        showToast("Google Health sincronizado (" + workoutsSynced + " treino(s), " + stepsDaysUpdated + " dia(s) de passos).");
+      }
+    } catch (err) {
+      var errMsg = (err && err.message) ? err.message : String(err);
+      if (!silent) {
+        finalMsg = "Erro Google Health: " + errMsg;
+        finalKind = "err";
+        showToast("Google Health: " + errMsg);
+      }
+    } finally {
+      ghSyncing = false;
+      if (state.activeTab === "exercises") renderExercises();
+      renderGHealthUI(finalMsg, finalKind);
+    }
+  }
+
+  function maybeAutoSyncGoogleHealth() {
+    if (!ghCfg.connected || !ghCfg.clientId || ghSyncing) return;
+    if (Date.now() - (ghCfg.lastSync || 0) < 5 * 60 * 1000) return;
+    syncGoogleHealth(true);
+  }
+
+  function ensureDayExercises(day) {
+    if (!day) return emptyDay();
+    if (!Array.isArray(day.workouts)) day.workouts = [];
+    if (typeof day.steps !== "number" || isNaN(day.steps)) day.steps = 0;
+    if (typeof day.ghActiveKcal !== "number" || isNaN(day.ghActiveKcal)) day.ghActiveKcal = 0;
+    return day;
+  }
+
+  function estimateWorkoutKcal(type, minutes) {
+    var meta = EX_TYPES[type] || EX_TYPES.outro;
+    var weight = (state.profile && Number(state.profile.weight)) || 74;
+    return Math.max(10, Math.round((meta.met * 3.5 * weight / 200) * Math.max(1, minutes)));
+  }
+
+  function renderExercises() {
+    var day = ensureDayExercises(curDay());
+    document.getElementById("lblDate").textContent = fmtDate(state.selectedDate);
+
+    var workoutKcal = day.workouts.reduce(function (s, w) { return s + (Number(w.kcal) || 0); }, 0);
+    var dayKcal = Math.max(workoutKcal, Number(day.ghActiveKcal) || 0);
+    var dayMin = day.workouts.reduce(function (s, w) { return s + (Number(w.minutes) || 0); }, 0);
+    document.getElementById("exKcalToday").textContent = Math.round(dayKcal) + " kcal";
+    document.getElementById("exSummaryToday").textContent =
+      Math.round(dayMin) + " min ativos • " + day.workouts.length +
+      (day.workouts.length === 1 ? " treino no dia" : " treinos no dia") +
+      (day.ghActiveKcal > workoutKcal ? " • Google Health" : "");
+
     var t = todayISO();
-    if (!state.dietChecks[t]) state.dietChecks[t] = {};
-    state.dietChecks[t]["s_" + cb.dataset.suppIdx] = cb.checked;
+    var wkCount = 0, wkMin = 0, wkKcal = 0;
+    for (var i = 0; i < 7; i++) {
+      var dObj = state.days[shiftISO(t, -i)];
+      if (dObj) {
+        var dKcal = 0;
+        if (Array.isArray(dObj.workouts)) {
+          dObj.workouts.forEach(function (w) {
+            wkCount++;
+            wkMin += Number(w.minutes) || 0;
+            dKcal += Number(w.kcal) || 0;
+          });
+        }
+        wkKcal += Math.max(dKcal, Number(dObj.ghActiveKcal) || 0);
+      }
+    }
+    document.getElementById("exWeekCount").textContent = String(wkCount);
+    document.getElementById("exWeekMin").textContent = Math.round(wkMin) + " min";
+    document.getElementById("exWeekKcal").textContent = Math.round(wkKcal) + " kcal";
+
+    var stepsGoal = (state.targets && Number(state.targets.steps)) || 8000;
+    var sPct = setBar("barSteps", day.steps, stepsGoal);
+    document.getElementById("exStepsToday").textContent = day.steps.toLocaleString("pt-BR") + " passos";
+    document.getElementById("exStepsMetaLbl").textContent = "Meta: " + stepsGoal.toLocaleString("pt-BR") + " passos (" + sPct + "%)";
+
+    var todayEl = document.getElementById("exTodayList");
+    todayEl.innerHTML = day.workouts.length
+      ? day.workouts.map(function (w) {
+          var meta = EX_TYPES[w.type] || EX_TYPES.outro;
+          var parts = [Math.round(w.minutes || 0) + " min"];
+          if (w.km > 0) parts.push(Number(w.km).toFixed(1).replace(".", ",") + " km");
+          if (w.source) parts.push(w.source);
+          return (
+            '<div class="ex-row">' +
+              '<div class="ex-row-left">' +
+                '<span class="ex-ico">' + meta.ico + "</span>" +
+                '<div class="ex-meta">' +
+                  "<b>" + esc(w.name || meta.label) + "</b>" +
+                  "<small>" + esc(parts.join(" • ")) + "</small>" +
+                "</div>" +
+              "</div>" +
+              '<div class="ex-row-right">' +
+                '<span class="ex-kcal-badge">-' + Math.round(w.kcal || 0) + " kcal</span>" +
+                '<button type="button" class="btn sm danger" data-del-ex="' + esc(w.id) + '" data-del-ex-date="' + esc(state.selectedDate) + '" aria-label="Remover treino">✕</button>' +
+              "</div>" +
+            "</div>"
+          );
+        }).join("")
+      : '<div class="sub">Nenhum treino registrado em ' + esc(fmtDate(state.selectedDate)) + '. Use "+ Novo Treino" ou conecte o Google Health.</div>';
+
+    var allWorkouts = [];
+    Object.keys(state.days || {}).sort().reverse().forEach(function (iso) {
+      var list = (state.days[iso] && Array.isArray(state.days[iso].workouts)) ? state.days[iso].workouts : [];
+      list.forEach(function (w) {
+        allWorkouts.push({ iso: iso, w: w });
+      });
+    });
+    document.getElementById("exHistCount").textContent = allWorkouts.length + (allWorkouts.length === 1 ? " registro" : " registros");
+    var histEl = document.getElementById("exHistoryList");
+    histEl.innerHTML = allWorkouts.length
+      ? allWorkouts.slice(0, 15).map(function (entry) {
+          var w = entry.w;
+          var meta = EX_TYPES[w.type] || EX_TYPES.outro;
+          var subParts = [fmtDate(entry.iso), Math.round(w.minutes || 0) + " min"];
+          if (w.km > 0) subParts.push(Number(w.km).toFixed(1).replace(".", ",") + " km");
+          if (w.source) subParts.push(w.source);
+          return (
+            '<div class="ex-row">' +
+              '<div class="ex-row-left">' +
+                '<span class="ex-ico">' + meta.ico + "</span>" +
+                '<div class="ex-meta">' +
+                  "<b>" + esc(w.name || meta.label) + "</b>" +
+                  "<small>" + esc(subParts.join(" • ")) + "</small>" +
+                "</div>" +
+              "</div>" +
+              '<div class="ex-row-right">' +
+                '<span class="ex-kcal-badge">-' + Math.round(w.kcal || 0) + " kcal</span>" +
+                '<button type="button" class="btn sm danger" data-del-ex="' + esc(w.id) + '" data-del-ex-date="' + esc(entry.iso) + '" aria-label="Remover treino">✕</button>' +
+              "</div>" +
+            "</div>"
+          );
+        }).join("")
+      : '<div class="sub">Seu histórico de exercícios aparecerá aqui.</div>';
+
+    renderGHealthUI();
+  }
+
+  document.getElementById("stepsQuickBtns").addEventListener("click", function (ev) {
+    var btn = ev.target.closest("[data-steps]");
+    if (!btn) return;
+    var day = ensureDayExercises(curDay());
+    day.steps = Math.max(0, day.steps + Number(btn.dataset.steps));
     saveState();
+    renderExercises();
+  });
+
+  document.getElementById("btnSetStepsManual").addEventListener("click", function () {
+    var day = ensureDayExercises(curDay());
+    var ans = window.prompt("Informe o total de passos de " + fmtDate(state.selectedDate) + ":", String(day.steps || 0));
+    if (ans === null) return;
+    var val = parseInt(String(ans).replace(/\D/g, ""), 10);
+    if (isNaN(val)) return;
+    day.steps = Math.max(0, val);
+    saveState();
+    renderExercises();
+    showToast("Passos atualizados!");
+  });
+
+  function handleDeleteWorkoutClick(ev) {
+    var btn = ev.target.closest("[data-del-ex]");
+    if (!btn) return;
+    var iso = btn.dataset.delExDate;
+    var id = btn.dataset.delEx;
+    if (!state.days[iso] || !Array.isArray(state.days[iso].workouts)) return;
+    state.days[iso].workouts = state.days[iso].workouts.filter(function (w) { return w.id !== id; });
+    saveState();
+    renderExercises();
+    showToast("Treino removido.");
+  }
+  document.getElementById("exTodayList").addEventListener("click", handleDeleteWorkoutClick);
+  document.getElementById("exHistoryList").addEventListener("click", handleDeleteWorkoutClick);
+
+  document.getElementById("btnGHealthSyncQuick").addEventListener("click", function () {
+    if (ghCfg.clientId && ghCfg.clientId.indexOf(".apps.googleusercontent.com") !== -1) {
+      syncGoogleHealth(false);
+    } else {
+      switchTab("profile");
+      setTimeout(function () {
+        var card = document.getElementById("cardGHealthCfg");
+        if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+        var inp = document.getElementById("inGhClientId");
+        if (inp) inp.focus();
+      }, 80);
+    }
+  });
+
+  document.getElementById("formGHealthCfg").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var cid = document.getElementById("inGhClientId").value.trim();
+    if (!cid || cid.indexOf(".apps.googleusercontent.com") === -1) {
+      renderGHealthUI("Cole um OAuth 2.0 Client ID válido terminado em .apps.googleusercontent.com.", "err");
+      showToast("Client ID inválido.");
+      return;
+    }
+    ghCfg.clientId = cid;
+    saveGHealthCfg();
+    syncGoogleHealth(false);
+  });
+
+  document.getElementById("btnGhSyncNow").addEventListener("click", function () {
+    syncGoogleHealth(false);
+  });
+
+  document.getElementById("btnGhDisconnect").addEventListener("click", function () {
+    if (ghAccessToken && window.google && window.google.accounts && window.google.accounts.oauth2) {
+      try { window.google.accounts.oauth2.revoke(ghAccessToken, function () {}); } catch (e) {}
+    }
+    ghAccessToken = "";
+    ghTokenExpiresAt = 0;
+    ghCfg = { clientId: "", lastSync: 0, connected: false };
+    saveGHealthCfg();
+    renderGHealthUI("Conta Google Health desconectada.", "");
+    showToast("Google Health desconectado.");
+  });
+
+  /* Modal Registrar Exercício */
+  var mdWorkout = document.getElementById("mdWorkout");
+
+  function setWorkoutType(t) {
+    var valid = EX_TYPES[t] ? t : "musculacao";
+    document.getElementById("inWorkoutType").value = valid;
+    document.querySelectorAll("#exTypeBtns [data-ex-type]").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.exType === valid));
+    });
+  }
+
+  function openWorkoutModal() {
+    mdWorkout.hidden = false;
+  }
+
+  function closeWorkoutModal() {
+    mdWorkout.hidden = true;
+  }
+
+  document.getElementById("btnAddWorkoutTop").addEventListener("click", openWorkoutModal);
+  document.getElementById("btnNewWorkoutCard").addEventListener("click", openWorkoutModal);
+  document.getElementById("btnCloseWorkout").addEventListener("click", closeWorkoutModal);
+  mdWorkout.addEventListener("click", function (ev) { if (ev.target === mdWorkout) closeWorkoutModal(); });
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && !mdWorkout.hidden) closeWorkoutModal(); });
+
+  document.getElementById("exTypeBtns").addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-ex-type]");
+    if (b) setWorkoutType(b.dataset.exType);
+  });
+
+  document.getElementById("wtab-manual").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var type = document.getElementById("inWorkoutType").value || "musculacao";
+    var mins = Math.max(1, Number(document.getElementById("inWorkoutMin").value) || 30);
+    var rawKcal = document.getElementById("inWorkoutKcal").value.trim();
+    var kcal = rawKcal !== "" ? Math.max(0, Math.round(Number(rawKcal) || 0)) : estimateWorkoutKcal(type, mins);
+    var km = Math.max(0, Number(document.getElementById("inWorkoutKm").value) || 0);
+    var stepsAdd = Math.max(0, parseInt(document.getElementById("inWorkoutSteps").value, 10) || 0);
+    var name = document.getElementById("inWorkoutName").value.trim() || (EX_TYPES[type] ? EX_TYPES[type].label : "Treino");
+
+    var day = ensureDayExercises(curDay());
+    day.workouts.unshift({
+      id: uid("ex_"),
+      type: type,
+      name: name,
+      minutes: mins,
+      kcal: kcal,
+      km: km,
+      source: "Manual"
+    });
+    if (stepsAdd > 0) day.steps += stepsAdd;
+    saveState();
+    ev.target.reset();
+    document.getElementById("inWorkoutMin").value = "45";
+    setWorkoutType("musculacao");
+    closeWorkoutModal();
+    renderExercises();
+    showToast("Treino registrado (-" + kcal + " kcal)!");
   });
 
   /* Ajustes & Backup */
@@ -628,6 +1387,8 @@
     document.getElementById("goalFat").value = t.fat;
     renderWaterReminderUI();
     renderGeminiCfgUI();
+    renderGHealthUI();
+    renderDiet();
   }
 
   document.getElementById("formCalcGoals").addEventListener("submit", function (ev) {
@@ -1636,6 +2397,7 @@
     if (!document.hidden) {
       checkWaterReminders();
       if (state.activeTab === "profile") renderWaterReminderUI();
+      if (state.activeTab === "exercises") maybeAutoSyncGoogleHealth();
     }
   });
 

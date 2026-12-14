@@ -25,6 +25,7 @@
     "app_do_breno_v1",
     "saude_controle_v1",
     "saude_gemini_cfg_v1",
+    "saude_ghealth_cfg_v1",
     "segue_a_nutri_v2"
   ];
 

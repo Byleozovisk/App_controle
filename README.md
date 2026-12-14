@@ -169,36 +169,37 @@ Sistema de **previsão de fluxo de caixa dia a dia** com transporte automático 
 
 Arquivos: `modules/saude/index.html`, `modules/saude/style.css`, `modules/saude/script.js`.
 
-Painel diário de **nutrição, hidratação, evolução corporal e plano alimentar**, com dados iniciais de exemplo e opção de zerar para começar do zero.
+Painel diário de **nutrição, hidratação, exercícios, evolução corporal e plano alimentar**, com dados iniciais de exemplo e opção de zerar para começar do zero.
 
 ### 6.1. Sub-aba `Diário`
 - **Navegação por data:** botões `‹`, `›` e `Hoje` (com rótulos amigáveis `Hoje`, `Ontem`, `Amanhã` ou `DD/MM`).
 - **Calorias & Macronutrientes:** barra de progresso de calorias (mostrando quanto resta ou excedeu da meta) e cartões individuais para **Proteína (g)**, **Carboidrato (g)** e **Gordura (g)**.
 - **Hidratação Diária (Garrafa 1L):** meta diária em `ml` com contagem de garrafas (`ex.: 0/3 garrafas de 1L`), barra de progresso percentual e botões rápidos (`+250 ml`, `+500 ml`, `+1 Garrafa (1L)`, `-250 ml`).
-- **Refeições do Dia:** 4 blocos (`Café da Manhã`, `Almoço`, `Lanches`, `Jantar`) com total calórico por refeição, remoção individual de itens e botão `+ Adicionar`.
+- **Refeições do Dia:** 4 blocos (`Café`, `Almoço`, `Lanches`, `Jantar`) com total calórico por refeição e botão **Editar** (lápis + texto no desktop, ícone circular de lápis no mobile) abrindo o modal de edição proporcional de gramas/macros e remoção de itens.
+- **Plano Alimentar (somente leitura):** módulo exibido logo abaixo das refeições no `Diário`, apresentando em texto limpo (sem botões) as refeições, suplementos e orientações configurados em **Ajustes**.
 - **Modal `Registrar Alimento` (seleção em botões + IA Gemini):**
-  - Seletor de refeição em **4 botões rápidos** (`☕ Café da Manhã`, `🍽️ Almoço`, `🥪 Lanches`, `🌙 Jantar`), pré-selecionado automaticamente ao abrir pelo card da refeição.
+  - Seletor de refeição em **4 botões rápidos** (`☕ Café`, `🍽️ Almoço`, `🥪 Lanches`, `🌙 Jantar`).
   - **1. ✨ Texto (IA Gemini):** escreva naturalmente o que comeu e o **Gemini** identifica cada item, estima gramas, calorias e macros (Tabela TACO) com prévia revisável antes de registrar (inclui estimativa rápida offline se a chave ainda não estiver configurada).
-  - **2. 📷 Foto do Prato (IA Gemini + Câmera):** tire foto na hora pela câmera (`getUserMedia` + fallback nativo `capture="environment"`) ou envie da galeria; a imagem é comprimida automaticamente em canvas e analisada pela visão multimodal do Gemini para identificar cada alimento do prato e estimar calorias/macros.
+  - **2. 📷 Foto (IA Gemini + Câmera):** tire foto na hora pela câmera (`getUserMedia` + fallback nativo `capture="environment"`) ou envie da galeria; a imagem é comprimida automaticamente em canvas e analisada pela visão multimodal do Gemini para identificar cada alimento do prato e estimar calorias/macros.
   - **3. ✏️ Manual:** registro direto de rótulos/porções manuais.
 
-### 6.2. Sub-aba `Progresso`
+### 6.2. Sub-aba `Exercícios`
+- **Atividade do Dia & 7 Dias:** calorias gastas no dia (integrando treinos manuais e calorias ativas do Google Health sem duplicar), minutos ativos e resumo dos últimos 7 dias (treinos, minutos e kcal).
+- **Passos Diários:** meta diária (`8.000 passos`), barra de progresso e atalhos (`+1.000`, `+2.500`, `+5.000`, `Definir`).
+- **Registro de Treinos (`+ Novo Treino`):** 6 modalidades (`Musculação`, `Corrida`, `Caminhada`, `Ciclismo`, `Natação`, `Cardio / Outro`), cálculo automático de calorias por MET + peso do perfil, distância opcional (`km`) e passos.
+- **Sincronização Automática com Google Health API v4 (`health.googleapis.com/v4`):** botão rápido `🔗 Conectar Google Health` / `↻ Google Health • HH:mm` e auto-sync silencioso ao abrir ou retornar à aba, importando automaticamente passos, calorias ativas e treinos (com deduplicação via `googleHealthId`).
+
+### 6.3. Sub-aba `Progresso`
 - **Consistência Calórica (Últimos 7 dias):** gráfico de barras comparando o consumo diário com a meta, exibindo **Média diária** e **Dias na meta** (`<= 108%` da meta).
 - **Evolução de Peso & IMC:** registro diário de pesagens (`30` a `300 kg`), cálculo automático de **IMC**, variação acumulada desde a primeira pesagem, **gráfico SVG de linha** das últimas 8 pesagens e histórico com exclusão por data.
-
-### 6.3. Sub-aba `Plano Alimentar`
-- **Importação do plano da nutricionista:** aceita colar o texto livre ou importar arquivo `.txt`.
-- **Organização automática em 3 sub-abas:**
-  - **Refeições:** detecta cabeçalhos (`Café`, `Desjejum`, `Almoço`, `Lanche`, `Pré/Pós-treino`, `Jantar`, `Ceia`) e permite lançar a refeição inteira no `Diário` com **1 clique (`+ Registrar`)**.
-  - **Suplementos:** transforma a seção de suplementos em checklist diário salvo por data.
-  - **Orientações:** exibe observações e recomendações em lista limpa.
-- Opções para **Substituir plano** ou **Remover**.
 
 ### 6.4. Sub-aba `Ajustes`
 - **Calculadora de Metas (Mifflin-St Jeor — TMB / TDEE):** calcula automaticamente calorias diárias conforme sexo, idade, peso, altura, nível de atividade (`1.2` a `1.725`) e objetivo (`Perder peso: -20%`, `Manter`, `Ganhar massa: +15%`), derivando metas de **Proteína** (`2,0 g/kg` para perda / `1,8 g/kg` para manutenção ou ganho), **Gordura** (`28%` das kcal), **Carboidrato** (restante calórico) e **Água** (`35 ml/kg` arredondado de 50 em 50 ml).
 - **Metas Diárias Manuais:** ajuste livre de calorias, água, proteína, carboidratos e gorduras.
 - **Notificações de Hidratação (Garrafa 1L / Recargas):** configura horário de início e fim, tamanho da garrafa (`500 ml`, `750 ml`, `1 L`, `1,5 L`), número de garrafas por dia (`ex.: 3× 1L = 3.000 ml`) e ritmo dos alertas (`Por garrafa 3×`, `Meia garrafa 500 ml`, `Copo 250 ml`), marcando os horários exatos de recarga (`🧴 G1`, `🧴 G2`, `🧴 G3`) e disparando notificação nativa, vibração e barra flutuante `✓ Bebi +X ml`.
 - **Inteligência Artificial (Gemini):** cadastro seguro local da chave da API Gemini (`aistudio.google.com/apikey`), escolha de modelo (`gemini-2.5-flash`, `gemini-2.5-flash-lite`, `gemini-2.0-flash`) e teste de conexão em 1 clique.
+- **Google Health API (OAuth 2.0):** cadastro do `Client ID` gratuito do Google Cloud (modo Teste), guia passo a passo com a origem atual, conexão via Google Identity Services e sincronização sob demanda/automática.
+- **Plano Alimentar (Nutricionista):** importação via texto colado ou arquivo `.txt` (organiza automaticamente Refeições, Suplementos e Orientações) exibido em modo somente leitura no `Diário`.
 - **Dados & Backup individual de Saúde:** exportar `saude-backup-AAAA-MM-DD.json`, importar JSON, restaurar exemplo ou zerar registros.
 
 ---
@@ -290,7 +291,9 @@ Chaves utilizadas na aplicação e contempladas pelo `shared/backup.js`:
 | `sheets-sync-cfg-v1` | Trabalho | URL `/exec`, token e timestamp da sync do Trabalho |
 | `financeiro_previsao_v2` | Financeiro | Saldo base, orçamento diário, regras, caixinhas e fechamentos (migra legados `controle_vida_financeiro_v1` e `app_do_breno_v1`) |
 | `fin_sheets_url`, `fin_sheets_token`, `fin_sheets_last_sync` | Financeiro | Configuração e horário da sync do Financeiro (migra legados `financeiro_sheets_url` e `financeiro_last_sync`) |
-| `saude_controle_v1` | Saúde | Perfil TMB, metas, diário alimentar/água, histórico de peso, alimentos customizados e plano alimentar (migra legado `segue_a_nutri_v2`) |
+| `saude_controle_v1` | Saúde | Perfil TMB, metas, diário alimentar/água, exercícios/passos, histórico de peso e plano alimentar (migra legado `segue_a_nutri_v2`) |
+| `saude_gemini_cfg_v1` | Saúde | Chave local da API Gemini e modelo selecionado |
+| `saude_ghealth_cfg_v1` | Saúde | OAuth 2.0 Client ID e estado/horário da sincronização com Google Health API v4 |
 | `metas-pessoais-v1` | Metas | Lista de metas pessoais com categoria, prazo e progresso |
 | `notas-diarias-v1` | Notas | Cache local das notas Markdown do cofre |
 | `notas-pastas-v1` | Notas | Árvore de pastas e subpastas do cofre |
@@ -328,7 +331,7 @@ Controle_V11.8/
 ├── app.css                     # Estilos do Shell V22 + responsividade mobile
 ├── app.js                      # Roteamento de módulos, tema, sidebar, backup e registro do SW
 ├── manifest.json               # Manifesto PWA (ícones, tema #122B22, modo standalone)
-├── sw.js                       # Service Worker (cache controle-vida-v33, network-first + fallback offline)
+├── sw.js                       # Service Worker (cache controle-vida-v38, network-first + fallback offline)
 ├── README.md                   # Esta documentação
 ├── shared/
 │   ├── tokens.css              # Design tokens V22 (claro/escuro + cores semânticas)
@@ -347,7 +350,7 @@ Controle_V11.8/
     │   ├── index.html
     │   ├── style.css
     │   └── script.js
-    ├── saude/                  # Diário Calórico/Macros, Água, Progresso/IMC, Plano Alimentar e TMB/TDEE
+    ├── saude/                  # Diário Calórico/Macros/IA Gemini, Água, Exercícios (Google Health API v4), Progresso/IMC e Ajustes
     │   ├── index.html
     │   ├── style.css
     │   └── script.js
