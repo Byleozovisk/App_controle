@@ -77,67 +77,18 @@
           </div>
         </section>
 
-        <section class="card left-align water-card">
-          <div class="water-card-head">
-            <h2>Hidratação Diária</h2>
-            <button type="button" class="wr-toggle-pill" id="btnToggleWaterRem" aria-expanded="false" title="Configurar notificações de hidratação">
-              <span class="wr-dot" id="wrBadgeDot"></span>
-              <span id="wrBadgeLbl">🔔 Lembretes</span>
-            </button>
-          </div>
+        <section class="card left-align">
+          <h2>Hidratação Diária</h2>
           <div class="kpi">
             <b id="waterConsumed" style="color:var(--sky)">0 ml</b>
-            <span id="waterMetaLbl">Meta: 2.500 ml (0%)</span>
+            <span id="waterMetaLbl">Meta: 3.000 ml (0%)</span>
           </div>
           <div class="bar"><i id="barWater" class="c-sky"></i></div>
-          <div class="water-btns">
-            <button type="button" class="btn" data-water="200">+200 ml</button>
-            <button type="button" class="btn" data-water="300">+300 ml</button>
+          <div class="water-btns" id="waterQuickBtns">
+            <button type="button" class="btn" data-water="250">+250 ml</button>
             <button type="button" class="btn" data-water="500">+500 ml</button>
-            <button type="button" class="btn" data-water="-200">-200 ml</button>
-          </div>
-
-          <div class="wr-summary" id="wrSummary" hidden></div>
-
-          <div class="wr-panel" id="wrPanel" hidden>
-            <label class="wr-switch-row" for="wrEnabled">
-              <span class="wr-switch-txt">
-                <b>Notificações de hidratação</b>
-                <small id="wrPermStatus">Divide sua meta diária de água no intervalo escolhido</small>
-              </span>
-              <input type="checkbox" id="wrEnabled">
-              <span class="wr-sw" aria-hidden="true"></span>
-            </label>
-
-            <div class="wr-times">
-              <div class="fld">
-                <label for="wrStart">Início</label>
-                <input type="time" id="wrStart" value="08:00">
-              </div>
-              <div class="fld">
-                <label for="wrEnd">Fim</label>
-                <input type="time" id="wrEnd" value="22:00">
-              </div>
-            </div>
-
-            <div class="fld" style="margin-bottom:8px">
-              <label>Dose por lembrete</label>
-              <div class="wr-cup-group" id="wrCupBtns" role="radiogroup" aria-label="Dose por lembrete">
-                <button type="button" class="wr-cup-btn" data-cup="200" aria-pressed="false">200 ml</button>
-                <button type="button" class="wr-cup-btn" data-cup="250" aria-pressed="true">250 ml</button>
-                <button type="button" class="wr-cup-btn" data-cup="300" aria-pressed="false">300 ml</button>
-                <button type="button" class="wr-cup-btn" data-cup="350" aria-pressed="false">350 ml</button>
-                <button type="button" class="wr-cup-btn" data-cup="500" aria-pressed="false">500 ml</button>
-              </div>
-            </div>
-
-            <div class="wr-plan-info" id="wrPlanInfo"></div>
-            <div class="wr-chips" id="wrScheduleChips"></div>
-
-            <div class="wr-acts">
-              <button type="button" class="btn sm" id="btnWrPerm" hidden>🔔 Permitir no navegador</button>
-              <button type="button" class="btn sm" id="btnWrTest">Testar lembrete</button>
-            </div>
+            <button type="button" class="btn primary" id="btnWaterBottle" data-water="1000">+1 Garrafa (1L)</button>
+            <button type="button" class="btn" data-water="-250">-250 ml</button>
           </div>
         </section>
       </div>
@@ -307,6 +258,106 @@
         </section>
       </div>
 
+      <div class="grid">
+        <section class="panel" style="margin-top:0" id="cardWaterReminders">
+          <div class="panel-head">
+            <h2>Notificações de Hidratação</h2>
+            <span class="tag green" id="wrStatusTag">Desativado</span>
+          </div>
+
+          <div class="wr-panel wr-panel-settings" id="wrPanel">
+            <label class="wr-switch-row" for="wrEnabled">
+              <span class="wr-switch-txt">
+                <b>Ativar notificações de água</b>
+                <small id="wrPermStatus">Divide sua meta diária em lembretes considerando sua garrafa</small>
+              </span>
+              <input type="checkbox" id="wrEnabled">
+              <span class="wr-sw" aria-hidden="true"></span>
+            </label>
+
+            <div class="wr-times">
+              <div class="fld">
+                <label for="wrStart">Horário de início</label>
+                <input type="time" id="wrStart" value="08:00">
+              </div>
+              <div class="fld">
+                <label for="wrEnd">Horário de fim</label>
+                <input type="time" id="wrEnd" value="22:00">
+              </div>
+            </div>
+
+            <div class="wr-times">
+              <div class="fld">
+                <label>Tamanho da garrafa</label>
+                <div class="wr-cup-group" id="wrBottleBtns" role="radiogroup" aria-label="Tamanho da garrafa">
+                  <button type="button" class="wr-cup-btn" data-bottle="500" aria-pressed="false">500 ml</button>
+                  <button type="button" class="wr-cup-btn" data-bottle="750" aria-pressed="false">750 ml</button>
+                  <button type="button" class="wr-cup-btn" data-bottle="1000" aria-pressed="true">1 L</button>
+                  <button type="button" class="wr-cup-btn" data-bottle="1500" aria-pressed="false">1,5 L</button>
+                </div>
+              </div>
+              <div class="fld">
+                <label for="wrRefills">Garrafas por dia</label>
+                <div class="wr-refill-row">
+                  <button type="button" class="btn sm" id="btnWrRefillDec" aria-label="Diminuir garrafas">−</button>
+                  <strong id="wrRefillsVal">3× (3.000 ml)</strong>
+                  <button type="button" class="btn sm" id="btnWrRefillInc" aria-label="Aumentar garrafas">+</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="fld" style="margin-bottom:4px">
+              <label>Ritmo dos lembretes</label>
+              <div class="wr-cup-group" id="wrModeBtns" role="radiogroup" aria-label="Ritmo dos lembretes">
+                <button type="button" class="wr-cup-btn" data-wmode="bottle" aria-pressed="false">🧴 Por garrafa (3×)</button>
+                <button type="button" class="wr-cup-btn" data-wmode="half" aria-pressed="true">💧 Meia garrafa (500 ml)</button>
+                <button type="button" class="wr-cup-btn" data-wmode="cup" aria-pressed="false">🥛 Copo (250 ml)</button>
+              </div>
+            </div>
+
+            <div class="wr-plan-info" id="wrPlanInfo"></div>
+            <div class="wr-chips" id="wrScheduleChips"></div>
+
+            <div class="wr-acts">
+              <button type="button" class="btn sm primary" id="btnWrApplyMeta">Aplicar meta de 3.000 ml</button>
+              <button type="button" class="btn sm" id="btnWrPerm" hidden>🔔 Permitir no navegador</button>
+              <button type="button" class="btn sm" id="btnWrTest">Testar lembrete</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" style="margin-top:0" id="cardGeminiCfg">
+          <div class="panel-head">
+            <h2>Inteligência Artificial (Gemini)</h2>
+            <span class="tag" id="aiStatusTag">Não configurada</span>
+          </div>
+          <p class="sub" style="margin:0 0 12px">Use sua chave gratuita do Google Gemini para estimar calorias e macros automaticamente por texto ou foto do prato.</p>
+          <form id="formGeminiCfg" class="wr-panel wr-panel-settings">
+            <div class="fld">
+              <label for="inGeminiKey">Chave da API Gemini</label>
+              <div class="ai-key-row">
+                <input type="password" id="inGeminiKey" placeholder="AIzaSy..." autocomplete="off">
+                <button type="button" class="btn sm" id="btnToggleAiKey" title="Mostrar ou ocultar chave" aria-label="Mostrar ou ocultar chave">👁️</button>
+              </div>
+            </div>
+            <div class="fld">
+              <label for="selGeminiModel">Modelo Gemini</label>
+              <select id="selGeminiModel">
+                <option value="gemini-2.5-flash">Gemini 2.5 Flash (Recomendado — texto e foto)</option>
+                <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite (Mais rápido)</option>
+                <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
+              </select>
+            </div>
+            <div class="ai-cfg-msg" id="aiCfgMsg">Gere sua chave gratuita em <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a>.</div>
+            <div class="wr-acts">
+              <button type="submit" class="btn sm primary">Salvar chave</button>
+              <button type="button" class="btn sm" id="btnTestGemini">Testar conexão</button>
+              <button type="button" class="btn sm danger" id="btnClearGemini">Remover</button>
+            </div>
+          </form>
+        </section>
+      </div>
+
       <section class="panel">
         <h2>Dados &amp; Backup (Saúde)</h2>
         <div class="acts">
@@ -342,35 +393,72 @@
       </div>
 
       <div class="subtabs" style="margin-bottom:12px">
-        <button type="button" class="tab sm" data-ftab="catalog" aria-selected="true">Catálogo</button>
-        <button type="button" class="tab sm" data-ftab="quick" aria-selected="false">Texto Rápido</button>
-        <button type="button" class="tab sm" data-ftab="custom" aria-selected="false">Novo Alimento</button>
+        <button type="button" class="tab sm" data-ftab="ai-text" aria-selected="true">✨ Texto (IA)</button>
+        <button type="button" class="tab sm" data-ftab="ai-photo" aria-selected="false" title="Foto do prato ou câmera">📷 Foto (IA)</button>
+        <button type="button" class="tab sm" data-ftab="custom" aria-selected="false">✏️ Manual</button>
       </div>
 
-      <div id="ftab-catalog">
-        <input type="search" id="inFoodSearch" class="full-in" placeholder="Buscar alimento (ex.: arroz, frango, ovo)...">
-        <div id="foodCatalogList" class="catalog-list"></div>
-        <div id="portionBox" class="portion-box" hidden>
-          <div class="portion-title" id="portionName"></div>
-          <div class="portion-ctrl">
-            <label for="inPortionGrams">Quantidade (g/ml):</label>
-            <input type="number" id="inPortionGrams" min="1" max="2000" step="1">
-          </div>
-          <div class="sub" id="portionPreview"></div>
-          <div class="acts" style="justify-content:flex-end">
-            <button type="button" class="btn" id="btnCancelPortion">Cancelar</button>
-            <button type="button" class="btn primary" id="btnConfirmPortion">Adicionar</button>
-          </div>
-        </div>
+      <div class="ai-key-banner" id="aiKeyBanner" hidden>
+        <span>Configure sua chave gratuita do <b>Gemini</b> em Ajustes para estimativa precisa por texto e foto.</span>
+        <button type="button" class="btn sm primary" id="btnGoGeminiCfg">Configurar IA</button>
       </div>
 
-      <div id="ftab-quick" hidden>
+      <div id="ftab-ai-text">
         <div class="fld">
-          <label for="inQuickFoodText">Descreva o que você comeu</label>
-          <textarea id="inQuickFoodText" rows="3" placeholder="Ex.: 2 ovos mexidos, 1 pão francês e 150g de frango"></textarea>
+          <label for="inQuickFoodText">Escreva o que você comeu</label>
+          <textarea id="inQuickFoodText" rows="3" placeholder="Ex.: 2 ovos mexidos, 1 pão francês com requeijão e 1 xícara de café com leite"></textarea>
         </div>
-        <div class="acts" style="justify-content:flex-end">
-          <button type="button" class="btn primary" id="btnParseQuickFood">Calcular e Adicionar</button>
+        <div class="acts" style="justify-content:flex-end;margin-top:8px">
+          <button type="button" class="btn primary" id="btnEstimateText">✨ Estimar com Gemini</button>
+        </div>
+      </div>
+
+      <div id="ftab-ai-photo" hidden>
+        <div class="photo-actions">
+          <button type="button" class="photo-act-btn" id="btnOpenCamera">
+            <span>📸</span>
+            <div><b>Tirar Foto</b><small>Abrir câmera agora</small></div>
+          </button>
+          <label class="photo-act-btn">
+            <span>🖼️</span>
+            <div><b>Enviar Foto</b><small>Escolher da galeria</small></div>
+            <input type="file" id="inPlateFile" accept="image/*" hidden>
+          </label>
+          <input type="file" id="inCameraCapture" accept="image/*" capture="environment" hidden>
+        </div>
+
+        <div class="cam-box" id="camLiveBox" hidden>
+          <video id="camVideo" autoplay playsinline muted></video>
+          <div class="acts" style="justify-content:center;margin-top:8px">
+            <button type="button" class="btn primary" id="btnCamSnap">📸 Capturar Prato</button>
+            <button type="button" class="btn" id="btnCamClose">Cancelar câmera</button>
+          </div>
+        </div>
+
+        <div class="photo-preview-box" id="photoPreviewBox" hidden>
+          <img id="photoPreviewImg" alt="Prévia da foto do prato">
+          <button type="button" class="btn sm danger photo-clear-btn" id="btnClearPhoto" aria-label="Remover foto">✕ Trocar foto</button>
+        </div>
+
+        <div class="fld" style="margin-top:10px">
+          <label for="inPhotoHint">Observação opcional para a IA</label>
+          <input type="text" id="inPhotoHint" placeholder="Ex.: Arroz integral, frango grelhado sem óleo, prato fundo...">
+        </div>
+
+        <div class="acts" style="justify-content:flex-end;margin-top:8px">
+          <button type="button" class="btn primary" id="btnAnalyzePhoto" disabled>✨ Analisar Prato com Gemini</button>
+        </div>
+      </div>
+
+      <div class="ai-result-box" id="aiResultBox" hidden>
+        <div class="ai-result-head">
+          <strong id="aiResultTitle">✨ Estimativa do Gemini</strong>
+          <span class="sub" id="aiResultTotal"></span>
+        </div>
+        <div class="ai-result-list" id="aiResultList"></div>
+        <div class="acts" style="justify-content:flex-end;margin-top:10px">
+          <button type="button" class="btn sm" id="btnAiDiscard">Descartar</button>
+          <button type="button" class="btn sm primary" id="btnAiConfirm">✓ Registrar na Refeição</button>
         </div>
       </div>
 
@@ -380,7 +468,7 @@
           <input type="text" id="custName" required maxlength="60" placeholder="Ex.: Iogurte proteico">
         </div>
         <div class="fld">
-          <label for="custGrams">Porção base (g/ml)</label>
+          <label for="custGrams">Porção (g/ml)</label>
           <input type="number" id="custGrams" min="1" value="100" required>
         </div>
         <div class="fld">
@@ -400,7 +488,7 @@
           <input type="number" id="custFat" min="0" step="0.1" value="0">
         </div>
         <div class="full acts" style="justify-content:flex-end">
-          <button type="submit" class="btn primary">Salvar e Usar</button>
+          <button type="submit" class="btn primary">Registrar Alimento</button>
         </div>
       </form>
     </div>

@@ -3,35 +3,13 @@
 
   var STORAGE_KEY = "saude_controle_v1";
   var LEGACY_KEY = "segue_a_nutri_v2";
+  var GEMINI_CFG_KEY = "saude_gemini_cfg_v1";
 
   var MEAL_META = [
     { key: "cafe", label: "Café da Manhã" },
     { key: "almoco", label: "Almoço" },
     { key: "lanche", label: "Lanches" },
     { key: "jantar", label: "Jantar" }
-  ];
-
-  var DEFAULT_FOODS = [
-    { id: "f1", name: "Arroz branco cozido", baseGrams: 100, kcal: 128, protein: 2.5, carbs: 28.1, fat: 0.2 },
-    { id: "f2", name: "Feijão carioca cozido", baseGrams: 100, kcal: 76, protein: 4.8, carbs: 13.6, fat: 0.5 },
-    { id: "f3", name: "Peito de frango grelhado", baseGrams: 100, kcal: 165, protein: 31.0, carbs: 0.0, fat: 3.6 },
-    { id: "f4", name: "Ovo de galinha mexido (2 unid)", baseGrams: 100, kcal: 154, protein: 11.2, carbs: 1.4, fat: 11.5 },
-    { id: "f5", name: "Pão francês (1 unidade)", baseGrams: 50, kcal: 150, protein: 4.0, carbs: 29.3, fat: 1.5 },
-    { id: "f6", name: "Tapioca simples (goma hidratada)", baseGrams: 80, kcal: 192, protein: 0.2, carbs: 47.2, fat: 0.0 },
-    { id: "f7", name: "Banana prata (1 unidade)", baseGrams: 70, kcal: 69, protein: 0.9, carbs: 18.2, fat: 0.1 },
-    { id: "f8", name: "Whey Protein (1 scoop)", baseGrams: 30, kcal: 120, protein: 24.0, carbs: 3.0, fat: 1.5 },
-    { id: "f9", name: "Café preto sem açúcar", baseGrams: 150, kcal: 3, protein: 0.2, carbs: 0.5, fat: 0.0 },
-    { id: "f10", name: "Iogurte natural integral", baseGrams: 170, kcal: 104, protein: 5.8, carbs: 7.8, fat: 5.4 },
-    { id: "f11", name: "Queijo minas frescal", baseGrams: 50, kcal: 132, protein: 8.7, carbs: 1.6, fat: 10.1 },
-    { id: "f12", name: "Batata doce cozida", baseGrams: 100, kcal: 77, protein: 0.6, carbs: 18.4, fat: 0.1 },
-    { id: "f13", name: "Carne moída (patinho)", baseGrams: 100, kcal: 219, protein: 35.9, carbs: 0.0, fat: 7.3 },
-    { id: "f14", name: "Aveia em flocos", baseGrams: 30, kcal: 118, protein: 4.2, carbs: 20.0, fat: 2.5 },
-    { id: "f15", name: "Mamão papaia", baseGrams: 150, kcal: 60, protein: 0.8, carbs: 15.6, fat: 0.2 },
-    { id: "f16", name: "Cuscuz de milho cozido", baseGrams: 100, kcal: 113, protein: 2.2, carbs: 25.3, fat: 0.7 },
-    { id: "f17", name: "Salmão grelhado", baseGrams: 100, kcal: 208, protein: 20.4, carbs: 0.0, fat: 13.4 },
-    { id: "f18", name: "Requeijão light (1 colher)", baseGrams: 30, kcal: 54, protein: 3.1, carbs: 1.2, fat: 4.1 },
-    { id: "f19", name: "Abacate in natura", baseGrams: 100, kcal: 96, protein: 1.2, carbs: 6.0, fat: 8.4 },
-    { id: "f20", name: "Pão integral (2 fatias)", baseGrams: 50, kcal: 126, protein: 5.2, carbs: 22.0, fat: 1.8 }
   ];
 
   function todayISO() {
@@ -73,7 +51,9 @@
       enabled: false,
       start: "08:00",
       end: "22:00",
-      cupMl: 250,
+      bottleMl: 1000,
+      refills: 3,
+      mode: "half",
       firedDate: "",
       firedSlots: []
     };
@@ -82,11 +62,14 @@
   function normalizeWaterReminder(raw) {
     var d = defaultWaterReminder();
     if (!raw || typeof raw !== "object") return d;
+    var mode = ["bottle", "half", "cup"].includes(raw.mode) ? raw.mode : d.mode;
     return {
       enabled: !!raw.enabled,
       start: /^\d{2}:\d{2}$/.test(String(raw.start || "")) ? String(raw.start) : d.start,
       end: /^\d{2}:\d{2}$/.test(String(raw.end || "")) ? String(raw.end) : d.end,
-      cupMl: Math.max(50, Math.min(1500, Number(raw.cupMl) || d.cupMl)),
+      bottleMl: Math.max(250, Math.min(3000, Number(raw.bottleMl) || d.bottleMl)),
+      refills: Math.max(1, Math.min(12, Math.round(Number(raw.refills) || d.refills))),
+      mode: mode,
       firedDate: String(raw.firedDate || ""),
       firedSlots: Array.isArray(raw.firedSlots) ? raw.firedSlots.slice() : []
     };
@@ -96,7 +79,7 @@
     var t = todayISO();
     var days = {};
     days[t] = {
-      water: 600,
+      water: 1000,
       meals: {
         cafe: [
           { id: "s1", name: "Ovo de galinha mexido (2 unid)", grams: 100, kcal: 154, protein: 11.2, carbs: 1.4, fat: 11.5 },
@@ -111,7 +94,7 @@
       selectedDate: t,
       activeTab: "diary",
       profile: { sex: "male", age: 28, weight: 74, height: 175, activity: 1.375, goal: "maintain" },
-      targets: { kcal: 2100, protein: 145, carbs: 220, fat: 65, water: 2600 },
+      targets: { kcal: 2100, protein: 145, carbs: 220, fat: 65, water: 3000 },
       days: days,
       weightHistory: [{ date: shiftISO(t, -7), weight: 74.6 }, { date: t, weight: 74.0 }],
       customFoods: [],
@@ -127,7 +110,7 @@
       selectedDate: t,
       activeTab: "diary",
       profile: state ? state.profile : { sex: "male", age: 28, weight: 74, height: 175, activity: 1.375, goal: "maintain" },
-      targets: state ? state.targets : { kcal: 2000, protein: 140, carbs: 210, fat: 60, water: 2500 },
+      targets: state ? state.targets : { kcal: 2000, protein: 140, carbs: 210, fat: 60, water: 3000 },
       days: (function () { var d = {}; d[t] = emptyDay(); return d; })(),
       weightHistory: [],
       customFoods: state ? state.customFoods : [],
@@ -259,10 +242,22 @@
     setBar("barCarb", tot.carbs, t.carbs);
     setBar("barFat", tot.fat, t.fat);
 
+    var rem = normalizeWaterReminder(state.waterReminder);
+    var bottleMl = rem.bottleMl || 1000;
+    var bottleLbl = bottleMl >= 1000 ? (bottleMl / 1000).toString().replace(".", ",") + "L" : bottleMl + "ml";
+    var bottlesDone = Math.round((day.water / bottleMl) * 10) / 10;
+    var bottlesGoal = Math.max(1, Math.round((t.water / bottleMl) * 10) / 10);
     var wPct = setBar("barWater", day.water, t.water);
     document.getElementById("waterConsumed").textContent = day.water + " ml";
-    document.getElementById("waterMetaLbl").textContent = "Meta: " + t.water + " ml (" + wPct + "%)";
-    renderWaterReminderUI();
+    document.getElementById("waterMetaLbl").textContent =
+      "Meta: " + t.water + " ml (" + wPct + "%) • " +
+      String(bottlesDone).replace(".", ",") + "/" + String(bottlesGoal).replace(".", ",") +
+      " garrafas de " + bottleLbl;
+    var btnBottle = document.getElementById("btnWaterBottle");
+    if (btnBottle) {
+      btnBottle.dataset.water = String(bottleMl);
+      btnBottle.textContent = "+1 Garrafa (" + bottleLbl + ")";
+    }
 
     document.getElementById("mealsSummary").textContent = tot.count + (tot.count === 1 ? " item registrado" : " itens registrados");
 
@@ -631,6 +626,8 @@
     document.getElementById("goalProt").value = t.protein;
     document.getElementById("goalCarb").value = t.carbs;
     document.getElementById("goalFat").value = t.fat;
+    renderWaterReminderUI();
+    renderGeminiCfgUI();
   }
 
   document.getElementById("formCalcGoals").addEventListener("submit", function (ev) {
@@ -664,12 +661,13 @@
     ev.preventDefault();
     state.targets = {
       kcal: Math.max(800, Number(document.getElementById("goalKcal").value) || 2000),
-      water: Math.max(500, Number(document.getElementById("goalWater").value) || 2500),
+      water: Math.max(500, Number(document.getElementById("goalWater").value) || 3000),
       protein: Math.max(20, Number(document.getElementById("goalProt").value) || 140),
       carbs: Math.max(20, Number(document.getElementById("goalCarb").value) || 200),
       fat: Math.max(15, Number(document.getElementById("goalFat").value) || 60)
     };
     saveState();
+    renderWaterReminderUI();
     showToast("Metas salvas!");
   });
 
@@ -718,8 +716,180 @@
     showToast("Registros de Saúde zerados!");
   });
 
+  /* ==========================================================================
+     INTELIGÊNCIA ARTIFICIAL (GEMINI) — TEXTO & FOTO DO PRATO / CÂMERA
+     ========================================================================== */
+  var geminiCfg = { apiKey: "", model: "gemini-2.5-flash" };
+  try {
+    var savedAi = JSON.parse(localStorage.getItem(GEMINI_CFG_KEY) || "null");
+    if (savedAi && typeof savedAi === "object") {
+      geminiCfg.apiKey = String(savedAi.apiKey || "").trim();
+      geminiCfg.model = String(savedAi.model || "gemini-2.5-flash").trim() || "gemini-2.5-flash";
+    }
+  } catch (e) {}
+
+  function saveGeminiCfg() {
+    try { localStorage.setItem(GEMINI_CFG_KEY, JSON.stringify(geminiCfg)); } catch (e) {}
+  }
+
+  function renderGeminiCfgUI(msgText, msgKind) {
+    var keyIn = document.getElementById("inGeminiKey");
+    var modSel = document.getElementById("selGeminiModel");
+    var tag = document.getElementById("aiStatusTag");
+    var msg = document.getElementById("aiCfgMsg");
+    var banner = document.getElementById("aiKeyBanner");
+    var hasKey = !!(geminiCfg.apiKey && geminiCfg.apiKey.length >= 10);
+
+    if (keyIn && document.activeElement !== keyIn) keyIn.value = geminiCfg.apiKey;
+    if (modSel) modSel.value = geminiCfg.model || "gemini-2.5-flash";
+    if (tag) {
+      tag.textContent = hasKey ? "Conectado" : "Não configurada";
+      tag.className = "tag " + (hasKey ? "green" : "");
+    }
+    if (banner) banner.hidden = hasKey;
+    if (msg) {
+      if (msgText) {
+        msg.className = "ai-cfg-msg" + (msgKind ? " " + msgKind : "");
+        msg.textContent = msgText;
+      } else {
+        msg.className = "ai-cfg-msg" + (hasKey ? " ok" : "");
+        msg.innerHTML = hasKey
+          ? "Chave ativa neste aparelho (" + esc(geminiCfg.model) + ")."
+          : 'Gere sua chave gratuita em <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a>.';
+      }
+    }
+  }
+
+  function extractJsonFromText(raw) {
+    var clean = String(raw || "").trim();
+    clean = clean.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+    try {
+      return JSON.parse(clean);
+    } catch (e) {
+      var m = clean.match(/\{[\s\S]*\}/);
+      if (m) return JSON.parse(m[0]);
+      throw new Error("Não foi possível interpretar a resposta da IA.");
+    }
+  }
+
+  async function callGeminiNutrition(parts, isPhoto) {
+    if (!geminiCfg.apiKey || geminiCfg.apiKey.length < 10) {
+      throw new Error("Configure sua chave da API Gemini na aba Ajustes.");
+    }
+    var prompt = isPhoto
+      ? "Você é um nutricionista brasileiro especialista em porções reais (Tabela TACO). Analise a foto do prato (e eventual observação do usuário), identifique CADA alimento visível e estime porção em gramas (ou ml), calorias (kcal), proteína (g), carboidratos (g) e gorduras (g). Responda APENAS um JSON válido neste formato exato: {\"items\":[{\"name\":\"Nome em português\",\"grams\":120,\"kcal\":180,\"protein\":25.0,\"carbs\":10.0,\"fat\":4.5}]}. Use números positivos realistas e nomes claros em português."
+      : "Você é um nutricionista brasileiro especialista em Tabela TACO. Analise o texto com o que o usuário comeu, separe CADA alimento com a quantidade mencionada (ou porção padrão brasileira se omitida) e estime gramas (ou ml), calorias (kcal), proteína (g), carboidratos (g) e gorduras (g). Responda APENAS um JSON válido neste formato exato: {\"items\":[{\"name\":\"Nome em português\",\"grams\":100,\"kcal\":150,\"protein\":10.0,\"carbs\":20.0,\"fat\":5.0}]}.";
+
+    var modelsToTry = [geminiCfg.model || "gemini-2.5-flash"];
+    if (modelsToTry.indexOf("gemini-2.0-flash") === -1) modelsToTry.push("gemini-2.0-flash");
+
+    var lastErr = null;
+    for (var i = 0; i < modelsToTry.length; i++) {
+      var model = modelsToTry[i];
+      var url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(geminiCfg.apiKey);
+      var res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }].concat(parts) }],
+          generationConfig: {
+            temperature: 0.2,
+            responseMimeType: "application/json"
+          }
+        })
+      });
+
+      var json = await res.json().catch(function () { return null; });
+      if (!res.ok) {
+        var apiMsg = (json && json.error && json.error.message) ? json.error.message : ("HTTP " + res.status);
+        lastErr = new Error(apiMsg);
+        if (res.status === 404 && i + 1 < modelsToTry.length) continue;
+        throw lastErr;
+      }
+
+      var textOut = json && json.candidates && json.candidates[0] &&
+        json.candidates[0].content && json.candidates[0].content.parts &&
+        json.candidates[0].content.parts.map(function (p) { return p.text || ""; }).join("");
+
+      if (!textOut) throw new Error("A IA não retornou itens para esta entrada.");
+      var parsed = extractJsonFromText(textOut);
+      var rawItems = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.items) ? parsed.items : []);
+      if (!rawItems.length) throw new Error("Nenhum alimento foi identificado.");
+
+      return rawItems.map(function (it) {
+        return {
+          id: uid("ai_"),
+          name: String(it.name || "Alimento").trim().slice(0, 72),
+          grams: Math.max(1, Math.round(Number(it.grams) || 100)),
+          kcal: Math.max(0, Math.round(Number(it.kcal) || 0)),
+          protein: Math.max(0, Math.round((Number(it.protein) || 0) * 10) / 10),
+          carbs: Math.max(0, Math.round((Number(it.carbs) || 0) * 10) / 10),
+          fat: Math.max(0, Math.round((Number(it.fat) || 0) * 10) / 10)
+        };
+      });
+    }
+    throw lastErr || new Error("Falha ao consultar Gemini.");
+  }
+
+  document.getElementById("btnToggleAiKey").addEventListener("click", function () {
+    var inp = document.getElementById("inGeminiKey");
+    inp.type = inp.type === "password" ? "text" : "password";
+  });
+
+  document.getElementById("formGeminiCfg").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var k = document.getElementById("inGeminiKey").value.trim();
+    var m = document.getElementById("selGeminiModel").value || "gemini-2.5-flash";
+    if (!k || k.length < 10) {
+      renderGeminiCfgUI("Informe uma chave válida da API Gemini (começa com AIza...).", "err");
+      return;
+    }
+    geminiCfg.apiKey = k;
+    geminiCfg.model = m;
+    saveGeminiCfg();
+    renderGeminiCfgUI("Chave salva com sucesso! Já pronta para texto e foto do prato.", "ok");
+    showToast("Chave Gemini salva!");
+  });
+
+  document.getElementById("btnClearGemini").addEventListener("click", function () {
+    geminiCfg.apiKey = "";
+    saveGeminiCfg();
+    document.getElementById("inGeminiKey").value = "";
+    renderGeminiCfgUI("Chave removida deste aparelho.");
+    showToast("Chave Gemini removida.");
+  });
+
+  document.getElementById("btnTestGemini").addEventListener("click", async function () {
+    var btn = this;
+    var k = document.getElementById("inGeminiKey").value.trim();
+    var m = document.getElementById("selGeminiModel").value || "gemini-2.5-flash";
+    if (!k || k.length < 10) {
+      renderGeminiCfgUI("Cole sua chave da API Gemini antes de testar.", "err");
+      return;
+    }
+    geminiCfg.apiKey = k;
+    geminiCfg.model = m;
+    saveGeminiCfg();
+    btn.disabled = true;
+    btn.textContent = "Testando...";
+    renderGeminiCfgUI("Testando conexão com " + m + "...");
+    try {
+      var items = await callGeminiNutrition([{ text: "1 banana prata média" }], false);
+      renderGeminiCfgUI("✓ Conectado! Teste: " + items[0].name + " (" + items[0].kcal + " kcal).", "ok");
+      showToast("Gemini conectado com sucesso!");
+    } catch (err) {
+      renderGeminiCfgUI("Erro ao conectar: " + (err && err.message ? err.message : err), "err");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Testar conexão";
+    }
+  });
+
   /* Modal Registrar Alimento */
   var mdFood = document.getElementById("mdFood");
+  var pendingAiItems = [];
+  var selectedPhoto = null;
+  var camStream = null;
 
   function setTargetMeal(mealKey) {
     var valid = ["cafe", "almoco", "lanche", "jantar"].includes(mealKey) ? mealKey : "cafe";
@@ -735,58 +905,129 @@
     if (btn) setTargetMeal(btn.dataset.meal);
   });
 
+  function stopCamera() {
+    if (camStream) {
+      try { camStream.getTracks().forEach(function (tr) { tr.stop(); }); } catch (e) {}
+      camStream = null;
+    }
+    var vid = document.getElementById("camVideo");
+    if (vid) vid.srcObject = null;
+    var box = document.getElementById("camLiveBox");
+    if (box) box.hidden = true;
+  }
+
+  function clearSelectedPhoto() {
+    selectedPhoto = null;
+    var prevBox = document.getElementById("photoPreviewBox");
+    var prevImg = document.getElementById("photoPreviewImg");
+    var analyzeBtn = document.getElementById("btnAnalyzePhoto");
+    if (prevBox) prevBox.hidden = true;
+    if (prevImg) prevImg.removeAttribute("src");
+    if (analyzeBtn) analyzeBtn.disabled = true;
+  }
+
+  function clearAiPreview() {
+    pendingAiItems = [];
+    var box = document.getElementById("aiResultBox");
+    if (box) box.hidden = true;
+  }
+
+  function renderAiPreview(sourceLabel) {
+    var box = document.getElementById("aiResultBox");
+    var listEl = document.getElementById("aiResultList");
+    var titleEl = document.getElementById("aiResultTitle");
+    var totalEl = document.getElementById("aiResultTotal");
+    if (!pendingAiItems.length) {
+      box.hidden = true;
+      return;
+    }
+    var totKcal = pendingAiItems.reduce(function (s, x) { return s + (x.kcal || 0); }, 0);
+    var totProt = Math.round(pendingAiItems.reduce(function (s, x) { return s + (x.protein || 0); }, 0) * 10) / 10;
+    titleEl.textContent = sourceLabel || "✨ Estimativa do Gemini";
+    totalEl.textContent = totKcal + " kcal • P " + totProt + "g";
+    listEl.innerHTML = pendingAiItems.map(function (it, idx) {
+      return (
+        '<div class="food-row">' +
+          '<div class="food-info">' +
+            "<b>" + esc(it.name) + "</b>" +
+            "<small>" + it.grams + "g • " + it.kcal + " kcal • P " + it.protein + "g • C " + it.carbs + "g • G " + it.fat + "g</small>" +
+          "</div>" +
+          '<button type="button" class="btn sm danger" data-rm-ai="' + idx + '" aria-label="Remover item estimado">✕</button>' +
+        "</div>"
+      );
+    }).join("");
+    box.hidden = false;
+  }
+
+  function prepareImageFromSource(imgEl) {
+    var maxSide = 1024;
+    var w = imgEl.naturalWidth || imgEl.videoWidth || 800;
+    var h = imgEl.naturalHeight || imgEl.videoHeight || 600;
+    var scale = Math.min(1, maxSide / Math.max(w, h));
+    var cw = Math.max(1, Math.round(w * scale));
+    var ch = Math.max(1, Math.round(h * scale));
+    var cv = document.createElement("canvas");
+    cv.width = cw;
+    cv.height = ch;
+    var ctx = cv.getContext("2d");
+    ctx.drawImage(imgEl, 0, 0, cw, ch);
+    var dataUrl = cv.toDataURL("image/jpeg", 0.82);
+    return {
+      dataUrl: dataUrl,
+      mimeType: "image/jpeg",
+      base64: dataUrl.split(",")[1] || ""
+    };
+  }
+
+  function loadPhotoFile(file) {
+    if (!file) return;
+    stopCamera();
+    var reader = new FileReader();
+    reader.onload = function () {
+      var img = new Image();
+      img.onload = function () {
+        selectedPhoto = prepareImageFromSource(img);
+        document.getElementById("photoPreviewImg").src = selectedPhoto.dataUrl;
+        document.getElementById("photoPreviewBox").hidden = false;
+        document.getElementById("btnAnalyzePhoto").disabled = false;
+        clearAiPreview();
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  }
+
   function openFoodModal(mealKey) {
     setTargetMeal(mealKey || "cafe");
-    document.getElementById("portionBox").hidden = true;
-    selectedFoodForPortion = null;
-    switchFoodTab("catalog");
-    renderFoodCatalog();
+    clearAiPreview();
+    stopCamera();
+    renderGeminiCfgUI();
+    switchFoodTab("ai-text");
     mdFood.hidden = false;
+    setTimeout(function () {
+      var inp = document.getElementById("inQuickFoodText");
+      if (inp) inp.focus();
+    }, 30);
   }
 
   function closeFoodModal() {
+    stopCamera();
     mdFood.hidden = true;
   }
 
   function switchFoodTab(tab) {
-    ["catalog", "quick", "custom"].forEach(function (k) {
-      document.getElementById("ftab-" + k).hidden = k !== tab;
+    if (tab !== "ai-photo") stopCamera();
+    ["ai-text", "ai-photo", "custom"].forEach(function (k) {
+      var el = document.getElementById("ftab-" + k);
+      if (el) el.hidden = k !== tab;
     });
     document.querySelectorAll("[data-ftab]").forEach(function (b) {
       b.setAttribute("aria-selected", String(b.dataset.ftab === tab));
     });
+    if (tab === "custom") clearAiPreview();
   }
 
-  function allFoods() {
-    return (state.customFoods || []).concat(DEFAULT_FOODS);
-  }
-
-  function renderFoodCatalog() {
-    var q = document.getElementById("inFoodSearch").value.trim().toLowerCase();
-    var list = allFoods().filter(function (f) { return !q || f.name.toLowerCase().indexOf(q) !== -1; });
-    document.getElementById("foodCatalogList").innerHTML = list.length
-      ? list.map(function (f) {
-          return (
-            '<button type="button" class="cat-item" data-pick-food="' + esc(f.id) + '">' +
-              "<div><b>" + esc(f.name) + "</b><small>" + f.baseGrams + "g • P " + f.protein + "g • C " + f.carbs + "g • G " + f.fat + "g</small></div>" +
-              "<strong>" + f.kcal + " kcal</strong>" +
-            "</button>"
-          );
-        }).join("")
-      : '<div class="sub">Nenhum alimento encontrado. Use "Texto Rápido" ou "Novo Alimento".</div>';
-  }
-
-  function updatePortionPreview() {
-    if (!selectedFoodForPortion) return;
-    var g = Math.max(1, Number(document.getElementById("inPortionGrams").value) || selectedFoodForPortion.baseGrams);
-    var ratio = g / selectedFoodForPortion.baseGrams;
-    document.getElementById("portionPreview").textContent =
-      Math.round(selectedFoodForPortion.kcal * ratio) + " kcal • P " +
-      (selectedFoodForPortion.protein * ratio).toFixed(1) + "g • C " +
-      (selectedFoodForPortion.carbs * ratio).toFixed(1) + "g • G " +
-      (selectedFoodForPortion.fat * ratio).toFixed(1) + "g";
-  }
-
+  /* Fallback local simples (usado no Plano Alimentar e no modo offline sem chave Gemini) */
   function parseFoodText(text) {
     var segs = text.split(/,|\be\b|\bcom\b|\bmais\b/i).map(function (s) { return s.trim(); }).filter(Boolean);
     var keys = [
@@ -833,95 +1074,178 @@
   document.getElementById("btnAddFoodTop").addEventListener("click", function () { openFoodModal("cafe"); });
   document.getElementById("btnCloseFood").addEventListener("click", closeFoodModal);
   mdFood.addEventListener("click", function (ev) { if (ev.target === mdFood) closeFoodModal(); });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && !mdFood.hidden) closeFoodModal();
+  });
   document.querySelectorAll("[data-ftab]").forEach(function (b) {
     b.addEventListener("click", function () { switchFoodTab(b.dataset.ftab); });
   });
-  document.getElementById("inFoodSearch").addEventListener("input", renderFoodCatalog);
 
-  document.getElementById("foodCatalogList").addEventListener("click", function (ev) {
-    var btn = ev.target.closest("[data-pick-food]");
-    if (!btn) return;
-    selectedFoodForPortion = allFoods().find(function (f) { return f.id === btn.dataset.pickFood; });
-    if (!selectedFoodForPortion) return;
-    document.getElementById("portionName").textContent = selectedFoodForPortion.name;
-    document.getElementById("inPortionGrams").value = selectedFoodForPortion.baseGrams;
-    document.getElementById("portionBox").hidden = false;
-    updatePortionPreview();
-  });
-
-  document.getElementById("inPortionGrams").addEventListener("input", updatePortionPreview);
-  document.getElementById("btnCancelPortion").addEventListener("click", function () {
-    document.getElementById("portionBox").hidden = true;
-    selectedFoodForPortion = null;
-  });
-
-  document.getElementById("btnConfirmPortion").addEventListener("click", function () {
-    if (!selectedFoodForPortion) return;
-    var g = Math.max(1, Number(document.getElementById("inPortionGrams").value) || selectedFoodForPortion.baseGrams);
-    var ratio = g / selectedFoodForPortion.baseGrams;
-    var mealKey = document.getElementById("selTargetMeal").value;
-    curDay().meals[mealKey].push({
-      id: uid("item_"),
-      name: selectedFoodForPortion.name,
-      grams: g,
-      kcal: Math.round(selectedFoodForPortion.kcal * ratio),
-      protein: Math.round(selectedFoodForPortion.protein * ratio * 10) / 10,
-      carbs: Math.round(selectedFoodForPortion.carbs * ratio * 10) / 10,
-      fat: Math.round(selectedFoodForPortion.fat * ratio * 10) / 10
-    });
-    saveState();
+  document.getElementById("btnGoGeminiCfg").addEventListener("click", function () {
     closeFoodModal();
-    renderDiary();
-    showToast("Alimento adicionado!");
+    switchTab("profile");
+    setTimeout(function () {
+      var card = document.getElementById("cardGeminiCfg");
+      if (card && card.scrollIntoView) card.scrollIntoView({ behavior: "smooth", block: "center" });
+      var inp = document.getElementById("inGeminiKey");
+      if (inp) inp.focus();
+    }, 80);
   });
 
-  document.getElementById("btnParseQuickFood").addEventListener("click", function () {
+  document.getElementById("btnEstimateText").addEventListener("click", async function () {
     var txt = document.getElementById("inQuickFoodText").value.trim();
-    if (!txt) return;
+    if (!txt) {
+      showToast("Escreva o que você comeu primeiro.");
+      return;
+    }
+    var btn = this;
+    if (!geminiCfg.apiKey || geminiCfg.apiKey.length < 10) {
+      pendingAiItems = parseFoodText(txt);
+      renderAiPreview("Estimativa rápida offline (configure o Gemini para precisão IA)");
+      return;
+    }
+    btn.disabled = true;
+    btn.innerHTML = '<span class="ai-loading-dot"></span> Estimando...';
+    try {
+      pendingAiItems = await callGeminiNutrition([{ text: "Alimentos consumidos: " + txt }], false);
+      renderAiPreview("✨ Estimativa do Gemini");
+    } catch (err) {
+      showToast("Erro Gemini: " + (err && err.message ? err.message : err));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "✨ Estimar com Gemini";
+    }
+  });
+
+  document.getElementById("btnOpenCamera").addEventListener("click", async function () {
+    clearAiPreview();
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      try {
+        camStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } },
+          audio: false
+        });
+        var vid = document.getElementById("camVideo");
+        vid.srcObject = camStream;
+        document.getElementById("camLiveBox").hidden = false;
+        return;
+      } catch (e) {
+        stopCamera();
+      }
+    }
+    document.getElementById("inCameraCapture").click();
+  });
+
+  document.getElementById("btnCamSnap").addEventListener("click", function () {
+    var vid = document.getElementById("camVideo");
+    if (!vid || !vid.videoWidth) return;
+    selectedPhoto = prepareImageFromSource(vid);
+    stopCamera();
+    document.getElementById("photoPreviewImg").src = selectedPhoto.dataUrl;
+    document.getElementById("photoPreviewBox").hidden = false;
+    document.getElementById("btnAnalyzePhoto").disabled = false;
+    clearAiPreview();
+  });
+
+  document.getElementById("btnCamClose").addEventListener("click", stopCamera);
+
+  document.getElementById("inPlateFile").addEventListener("change", function (ev) {
+    loadPhotoFile(ev.target.files && ev.target.files[0]);
+    ev.target.value = "";
+  });
+
+  document.getElementById("inCameraCapture").addEventListener("change", function (ev) {
+    loadPhotoFile(ev.target.files && ev.target.files[0]);
+    ev.target.value = "";
+  });
+
+  document.getElementById("btnClearPhoto").addEventListener("click", function () {
+    clearSelectedPhoto();
+    clearAiPreview();
+  });
+
+  document.getElementById("btnAnalyzePhoto").addEventListener("click", async function () {
+    if (!selectedPhoto || !selectedPhoto.base64) {
+      showToast("Tire ou envie uma foto do prato primeiro.");
+      return;
+    }
+    if (!geminiCfg.apiKey || geminiCfg.apiKey.length < 10) {
+      showToast("Configure sua chave gratuita do Gemini em Ajustes para analisar fotos.");
+      return;
+    }
+    var btn = this;
+    var hint = document.getElementById("inPhotoHint").value.trim();
+    var parts = [
+      { inlineData: { mimeType: selectedPhoto.mimeType, data: selectedPhoto.base64 } }
+    ];
+    if (hint) parts.push({ text: "Observação do usuário sobre o prato: " + hint });
+
+    btn.disabled = true;
+    btn.innerHTML = '<span class="ai-loading-dot"></span> Analisando prato...';
+    try {
+      pendingAiItems = await callGeminiNutrition(parts, true);
+      renderAiPreview("📷 Prato identificado pelo Gemini");
+    } catch (err) {
+      showToast("Erro ao analisar foto: " + (err && err.message ? err.message : err));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "✨ Analisar Prato com Gemini";
+    }
+  });
+
+  document.getElementById("aiResultList").addEventListener("click", function (ev) {
+    var rm = ev.target.closest("[data-rm-ai]");
+    if (!rm) return;
+    var idx = Number(rm.dataset.rmAi);
+    if (!isNaN(idx)) {
+      pendingAiItems.splice(idx, 1);
+      renderAiPreview(document.getElementById("aiResultTitle").textContent);
+    }
+  });
+
+  document.getElementById("btnAiDiscard").addEventListener("click", clearAiPreview);
+
+  document.getElementById("btnAiConfirm").addEventListener("click", function () {
+    if (!pendingAiItems.length) return;
     var mealKey = document.getElementById("selTargetMeal").value;
-    var items = parseFoodText(txt);
-    items.forEach(function (it) { curDay().meals[mealKey].push(it); });
+    var day = curDay();
+    pendingAiItems.forEach(function (it) { day.meals[mealKey].push(it); });
+    var count = pendingAiItems.length;
     document.getElementById("inQuickFoodText").value = "";
+    document.getElementById("inPhotoHint").value = "";
+    clearAiPreview();
+    clearSelectedPhoto();
     saveState();
     closeFoodModal();
     renderDiary();
-    showToast(items.length + " item(ns) adicionado(s)!");
+    showToast(count + (count === 1 ? " alimento registrado!" : " alimentos registrados!"));
   });
 
   document.getElementById("ftab-custom").addEventListener("submit", function (ev) {
     ev.preventDefault();
-    var food = {
-      id: uid("cust_"),
-      name: document.getElementById("custName").value.trim(),
-      baseGrams: Math.max(1, Number(document.getElementById("custGrams").value) || 100),
+    var name = document.getElementById("custName").value.trim();
+    if (!name) return;
+    var mealKey = document.getElementById("selTargetMeal").value;
+    curDay().meals[mealKey].push({
+      id: uid("item_"),
+      name: name,
+      grams: Math.max(1, Number(document.getElementById("custGrams").value) || 100),
       kcal: Math.max(0, Number(document.getElementById("custKcal").value) || 0),
       protein: Math.max(0, Number(document.getElementById("custProt").value) || 0),
       carbs: Math.max(0, Number(document.getElementById("custCarb").value) || 0),
       fat: Math.max(0, Number(document.getElementById("custFat").value) || 0)
-    };
-    if (!food.name) return;
-    state.customFoods.unshift(food);
-    var mealKey = document.getElementById("selTargetMeal").value;
-    curDay().meals[mealKey].push({
-      id: uid("item_"),
-      name: food.name,
-      grams: food.baseGrams,
-      kcal: food.kcal,
-      protein: food.protein,
-      carbs: food.carbs,
-      fat: food.fat
     });
     saveState();
     ev.target.reset();
     closeFoodModal();
     renderDiary();
-    showToast("Alimento salvo e adicionado!");
+    showToast("Alimento registrado!");
   });
 
   /* ==========================================================================
-     SISTEMA INTELIGENTE DE NOTIFICAÇÕES DE HIDRATAÇÃO
+     SISTEMA INTELIGENTE DE NOTIFICAÇÕES DE HIDRATAÇÃO (GARRAFA DE 1L / 3× DIA)
      ========================================================================== */
-  var wrAlertDose = 250;
+  var wrAlertDose = 500;
 
   function parseHM(str) {
     var m = /^(\d{2}):(\d{2})$/.exec(String(str || ""));
@@ -945,18 +1269,28 @@
     return m + " min";
   }
 
-  function computeWaterSchedule(rem, targetMl) {
+  function fmtBottleShort(ml) {
+    return ml >= 1000 ? (ml / 1000).toString().replace(".", ",") + "L" : ml + "ml";
+  }
+
+  function computeWaterSchedule(rem) {
     var startMin = parseHM(rem.start);
     var endMin = parseHM(rem.end);
     if (startMin === null || endMin === null || endMin <= startMin) {
       return { valid: false, error: "O horário de fim precisa ser depois do horário de início.", slots: [] };
     }
-    var meta = Math.max(200, Number(targetMl) || 2500);
-    var cup = Math.max(50, Number(rem.cupMl) || 250);
-    var count = Math.max(1, Math.min(24, Math.round(meta / cup) || 1));
-    var doseMl = Math.max(50, Math.round((meta / count) / 10) * 10);
+
+    var bottleMl = Math.max(250, Number(rem.bottleMl) || 1000);
+    var refills = Math.max(1, Math.min(12, Math.round(Number(rem.refills) || 3)));
+    var totalMl = bottleMl * refills;
+    var stepsPerBottle = rem.mode === "bottle" ? 1 : rem.mode === "cup" ? Math.max(1, Math.round(bottleMl / 250)) : 2;
+    var count = Math.max(1, Math.min(24, refills * stepsPerBottle));
+    var doseMl = Math.max(50, Math.round((totalMl / count) / 10) * 10);
+
     var span = endMin - startMin;
-    var intervalMin = count > 1 ? Math.round(span / (count - 1)) : 0;
+    /* Divide em blocos iguais para que a última garrafa/dose tenha tempo de ser bebida antes do horário de fim */
+    var stepMin = span / count;
+    var intervalMin = Math.round(stepMin);
 
     var now = new Date();
     var nowMin = now.getHours() * 60 + now.getMinutes();
@@ -964,10 +1298,22 @@
     var nextSlot = null;
 
     for (var i = 0; i < count; i++) {
-      var min = count === 1 ? startMin : startMin + Math.round((i * span) / (count - 1));
+      var min = startMin + Math.round(i * stepMin);
       var key = fmtHM(min);
+      var bottleNum = Math.min(refills, Math.floor(i / stepsPerBottle) + 1);
+      var isRefill = (i % stepsPerBottle) === 0;
       var passed = min < nowMin;
-      var slot = { key: key, min: min, doseMl: doseMl, passed: passed, isNext: false };
+      var slot = {
+        key: key,
+        min: min,
+        doseMl: doseMl,
+        bottleNum: bottleNum,
+        refills: refills,
+        bottleMl: bottleMl,
+        isRefill: isRefill,
+        passed: passed,
+        isNext: false
+      };
       if (!passed && !nextSlot) {
         slot.isNext = true;
         nextSlot = slot;
@@ -977,6 +1323,10 @@
 
     return {
       valid: true,
+      bottleMl: bottleMl,
+      refills: refills,
+      totalMl: totalMl,
+      stepsPerBottle: stepsPerBottle,
       count: count,
       doseMl: doseMl,
       intervalMin: intervalMin,
@@ -988,39 +1338,56 @@
   function renderWaterReminderUI() {
     state.waterReminder = normalizeWaterReminder(state.waterReminder);
     var rem = state.waterReminder;
-    var plan = computeWaterSchedule(rem, state.targets.water);
-    var todayObj = state.days[todayISO()] || emptyDay();
-    var goalMet = todayObj.water >= state.targets.water;
+    var plan = computeWaterSchedule(rem);
+    var bottleLbl = fmtBottleShort(rem.bottleMl);
 
-    var pill = document.getElementById("btnToggleWaterRem");
-    var badgeLbl = document.getElementById("wrBadgeLbl");
-    var summary = document.getElementById("wrSummary");
+    var statusTag = document.getElementById("wrStatusTag");
     var enEl = document.getElementById("wrEnabled");
     var stEl = document.getElementById("wrStart");
     var endEl = document.getElementById("wrEnd");
+    var refillsVal = document.getElementById("wrRefillsVal");
+    var applyBtn = document.getElementById("btnWrApplyMeta");
     var planEl = document.getElementById("wrPlanInfo");
     var chipsEl = document.getElementById("wrScheduleChips");
     var permLbl = document.getElementById("wrPermStatus");
     var permBtn = document.getElementById("btnWrPerm");
 
-    if (pill) pill.classList.toggle("active", rem.enabled);
-    if (badgeLbl) {
-      if (rem.enabled && plan.valid) {
-        badgeLbl.textContent = goalMet
-          ? "✓ Meta batida"
-          : (plan.nextSlot ? "🔔 " + plan.nextSlot.key : "🔔 Ativo");
-      } else {
-        badgeLbl.textContent = "🔔 Lembretes";
-      }
+    if (statusTag) {
+      statusTag.textContent = rem.enabled ? "Ativo" : "Desativado";
+      statusTag.className = "tag " + (rem.enabled ? "green" : "");
     }
-
     if (enEl) enEl.checked = rem.enabled;
     if (stEl && document.activeElement !== stEl) stEl.value = rem.start;
     if (endEl && document.activeElement !== endEl) endEl.value = rem.end;
 
-    document.querySelectorAll("#wrCupBtns .wr-cup-btn").forEach(function (btn) {
-      btn.setAttribute("aria-pressed", String(Number(btn.dataset.cup) === rem.cupMl));
+    document.querySelectorAll("#wrBottleBtns .wr-cup-btn").forEach(function (btn) {
+      btn.setAttribute("aria-pressed", String(Number(btn.dataset.bottle) === rem.bottleMl));
     });
+
+    if (refillsVal) {
+      refillsVal.textContent = rem.refills + "× (" + (rem.bottleMl * rem.refills).toLocaleString("pt-BR") + " ml)";
+    }
+
+    var modeBottleBtn = document.querySelector('#wrModeBtns [data-wmode="bottle"]');
+    var modeHalfBtn = document.querySelector('#wrModeBtns [data-wmode="half"]');
+    var modeCupBtn = document.querySelector('#wrModeBtns [data-wmode="cup"]');
+    if (modeBottleBtn) modeBottleBtn.textContent = "🧴 Por garrafa (" + rem.refills + "×)";
+    if (modeHalfBtn) modeHalfBtn.textContent = "💧 Meia garrafa (" + Math.round(rem.bottleMl / 2) + " ml)";
+    if (modeCupBtn) modeCupBtn.textContent = "🥛 Copo (250 ml)";
+
+    document.querySelectorAll("#wrModeBtns .wr-cup-btn").forEach(function (btn) {
+      btn.setAttribute("aria-pressed", String(btn.dataset.wmode === rem.mode));
+    });
+
+    var plannedTotal = rem.bottleMl * rem.refills;
+    if (applyBtn) {
+      if (state.targets.water === plannedTotal) {
+        applyBtn.hidden = true;
+      } else {
+        applyBtn.hidden = false;
+        applyBtn.textContent = "Aplicar meta de " + plannedTotal.toLocaleString("pt-BR") + " ml";
+      }
+    }
 
     if (permLbl && permBtn) {
       if (!("Notification" in window)) {
@@ -1033,7 +1400,7 @@
         permLbl.textContent = "Notificações bloqueadas no navegador — alertas aparecerão aqui na tela";
         permBtn.hidden = true;
       } else {
-        permLbl.textContent = "Divide sua meta de " + state.targets.water + " ml em alertas entre início e fim";
+        permLbl.textContent = "Divide " + rem.refills + " garrafas de " + bottleLbl + " (" + plannedTotal.toLocaleString("pt-BR") + " ml) no intervalo escolhido";
         permBtn.hidden = !rem.enabled;
       }
     }
@@ -1046,40 +1413,20 @@
       } else {
         planEl.className = "wr-plan-info";
         planEl.textContent =
+          plan.refills + "× garrafa de " + bottleLbl + " (" + plan.totalMl.toLocaleString("pt-BR") + " ml) • " +
           plan.count + (plan.count === 1 ? " lembrete" : " lembretes") +
-          " de " + plan.doseMl + " ml • a cada " + fmtInterval(plan.intervalMin) +
-          " (meta: " + state.targets.water + " ml)";
+          " de " + plan.doseMl + " ml a cada " + fmtInterval(plan.intervalMin);
         chipsEl.innerHTML = plan.slots.map(function (s) {
-          var cls = "wr-chip" + (s.isNext ? " next" : s.passed ? " passed" : "");
-          return '<span class="' + cls + '">' + s.key + "</span>";
+          var cls = "wr-chip" + (s.isNext ? " next" : s.passed ? " passed" : "") + (s.isRefill ? " refill" : "");
+          var lbl = s.isRefill ? ("🧴 " + s.key + " G" + s.bottleNum) : s.key;
+          return '<span class="' + cls + '" title="' + (s.isRefill ? "Encher garrafa " + s.bottleNum + "/" + s.refills : "Beber +" + s.doseMl + " ml") + '">' + lbl + "</span>";
         }).join("");
-      }
-    }
-
-    if (summary) {
-      if (rem.enabled && plan.valid) {
-        summary.hidden = false;
-        if (goalMet) {
-          summary.innerHTML =
-            '<span><strong>✓ Meta de hidratação batida hoje!</strong></span>' +
-            '<small>Lembretes retomam amanhã às ' + esc(rem.start) + "</small>";
-        } else if (plan.nextSlot) {
-          summary.innerHTML =
-            '<span>🔔 Próximo: <strong>' + esc(plan.nextSlot.key) + "</strong> (+" + plan.doseMl + " ml)</span>" +
-            "<small>" + plan.count + "× no dia • a cada " + fmtInterval(plan.intervalMin) + "</small>";
-        } else {
-          summary.innerHTML =
-            '<span>🔔 Lembretes de hoje encerrados</span>' +
-            "<small>Retoma amanhã às " + esc(rem.start) + "</small>";
-        }
-      } else {
-        summary.hidden = true;
       }
     }
   }
 
-  function showWaterAlertBar(doseMl, isTest) {
-    wrAlertDose = doseMl;
+  function showWaterAlertBar(slot, isTest) {
+    wrAlertDose = slot.doseMl;
     var bar = document.getElementById("wrAlertBar");
     var title = document.getElementById("wrAlertTitle");
     var desc = document.getElementById("wrAlertDesc");
@@ -1088,29 +1435,43 @@
 
     var todayObj = state.days[todayISO()] || emptyDay();
     var left = Math.max(0, state.targets.water - todayObj.water);
-    title.textContent = isTest ? "💧 Teste de lembrete de hidratação" : "💧 Hora de beber água!";
-    desc.textContent = "Sugestão: +" + doseMl + " ml • " +
+    var bottleLbl = fmtBottleShort(slot.bottleMl || 1000);
+
+    if (isTest) {
+      title.textContent = "💧 Teste de lembrete de hidratação";
+    } else if (slot.isRefill) {
+      title.textContent = "🧴 Encher Garrafa " + slot.bottleNum + "/" + slot.refills + " (" + bottleLbl + ")";
+    } else {
+      title.textContent = "💧 Hora de beber água! (Garrafa " + slot.bottleNum + "/" + slot.refills + ")";
+    }
+
+    desc.textContent = (slot.isRefill ? "Encha sua garrafa de " + bottleLbl + " e beba " : "Tome ") +
+      "+" + slot.doseMl + " ml • " +
       (left > 0 ? "Faltam " + left + " ml para sua meta de " + state.targets.water + " ml." : "Meta de hoje já atingida!");
-    drinkBtn.textContent = "✓ Bebi +" + doseMl + " ml";
+    drinkBtn.textContent = "✓ Bebi +" + slot.doseMl + " ml";
     bar.hidden = false;
   }
 
-  function triggerWaterNotification(doseMl, isTest) {
+  function triggerWaterNotification(slot, isTest) {
     var todayObj = state.days[todayISO()] || emptyDay();
-    var body = "Tome " + doseMl + " ml agora • Hoje: " + todayObj.water + " / " + state.targets.water + " ml.";
+    var bottleLbl = fmtBottleShort(slot.bottleMl || 1000);
+    var title = slot.isRefill
+      ? "🧴 Hora de encher a Garrafa " + slot.bottleNum + "/" + slot.refills + " (" + bottleLbl + ")"
+      : "💧 Hora de beber água! (+" + slot.doseMl + " ml)";
+    var body = "Garrafa " + slot.bottleNum + " de " + slot.refills + " • Hoje: " + todayObj.water + " / " + state.targets.water + " ml.";
     try {
       if ("Notification" in window && Notification.permission === "granted") {
-        new Notification("💧 Hora de beber água!", {
+        new Notification(title, {
           body: body,
           icon: "../../shared/icon-192.png",
-          tag: isTest ? "cv-water-test" : "cv-water-" + todayISO() + "-" + doseMl
+          tag: isTest ? "cv-water-test" : "cv-water-" + todayISO() + "-" + slot.key
         });
       }
     } catch (e) {}
     try {
       if (navigator.vibrate) navigator.vibrate([180, 90, 180]);
     } catch (e) {}
-    showWaterAlertBar(doseMl, isTest);
+    showWaterAlertBar(slot, isTest);
   }
 
   function checkWaterReminders() {
@@ -1128,7 +1489,7 @@
     var todayObj = state.days[t] || emptyDay();
     if (todayObj.water >= state.targets.water) return;
 
-    var plan = computeWaterSchedule(rem, state.targets.water);
+    var plan = computeWaterSchedule(rem);
     if (!plan.valid || !plan.slots.length) return;
 
     var now = new Date();
@@ -1141,7 +1502,6 @@
       if (s.min <= nowMin) {
         rem.firedSlots.push(s.key);
         changed = true;
-        /* Dispara apenas lembretes dentro dos últimos 25 min para evitar rajada de avisos antigos */
         if (nowMin - s.min <= 25) {
           dueSlot = s;
         }
@@ -1153,7 +1513,7 @@
       renderWaterReminderUI();
     }
     if (dueSlot) {
-      triggerWaterNotification(dueSlot.doseMl, false);
+      triggerWaterNotification(dueSlot, false);
     }
   }
 
@@ -1166,19 +1526,10 @@
     } catch (e) {}
   }
 
-  document.getElementById("btnToggleWaterRem").addEventListener("click", function () {
-    var panel = document.getElementById("wrPanel");
-    var open = panel.hidden;
-    panel.hidden = !open;
-    this.setAttribute("aria-expanded", String(open));
-    renderWaterReminderUI();
-  });
-
   document.getElementById("wrEnabled").addEventListener("change", function () {
     state.waterReminder.enabled = this.checked;
     if (this.checked) {
-      /* Marca horários já passados hoje para não disparar retroativamente ao ativar */
-      var plan = computeWaterSchedule(state.waterReminder, state.targets.water);
+      var plan = computeWaterSchedule(state.waterReminder);
       var now = new Date();
       var nowMin = now.getHours() * 60 + now.getMinutes();
       state.waterReminder.firedDate = todayISO();
@@ -1189,7 +1540,7 @@
     }
     saveState();
     renderWaterReminderUI();
-    showToast(this.checked ? "Lembretes de hidratação ativados!" : "Lembretes de hidratação pausados.");
+    showToast(this.checked ? "Notificações de hidratação ativadas!" : "Notificações de hidratação desativadas.");
   });
 
   document.getElementById("wrStart").addEventListener("change", function () {
@@ -1206,25 +1557,63 @@
     renderWaterReminderUI();
   });
 
-  document.getElementById("wrCupBtns").addEventListener("click", function (ev) {
-    var btn = ev.target.closest("[data-cup]");
+  document.getElementById("wrBottleBtns").addEventListener("click", function (ev) {
+    var btn = ev.target.closest("[data-bottle]");
     if (!btn) return;
-    state.waterReminder.cupMl = Number(btn.dataset.cup) || 250;
+    state.waterReminder.bottleMl = Number(btn.dataset.bottle) || 1000;
+    saveState();
+    renderWaterReminderUI();
+    renderDiary();
+  });
+
+  document.getElementById("btnWrRefillDec").addEventListener("click", function () {
+    state.waterReminder.refills = Math.max(1, (state.waterReminder.refills || 3) - 1);
     saveState();
     renderWaterReminderUI();
   });
 
+  document.getElementById("btnWrRefillInc").addEventListener("click", function () {
+    state.waterReminder.refills = Math.min(12, (state.waterReminder.refills || 3) + 1);
+    saveState();
+    renderWaterReminderUI();
+  });
+
+  document.getElementById("wrModeBtns").addEventListener("click", function (ev) {
+    var btn = ev.target.closest("[data-wmode]");
+    if (!btn) return;
+    state.waterReminder.mode = btn.dataset.wmode;
+    saveState();
+    renderWaterReminderUI();
+  });
+
+  document.getElementById("btnWrApplyMeta").addEventListener("click", function () {
+    var total = state.waterReminder.bottleMl * state.waterReminder.refills;
+    state.targets.water = total;
+    saveState();
+    renderProfile();
+    renderDiary();
+    showToast("Meta de água atualizada para " + total.toLocaleString("pt-BR") + " ml!");
+  });
+
   document.getElementById("btnWrPerm").addEventListener("click", requestWaterNotifPerm);
+
   document.getElementById("btnWrTest").addEventListener("click", function () {
-    var plan = computeWaterSchedule(state.waterReminder, state.targets.water);
-    var dose = plan.valid ? plan.doseMl : (state.waterReminder.cupMl || 250);
+    var plan = computeWaterSchedule(state.waterReminder);
+    var sampleSlot = (plan.valid && (plan.nextSlot || plan.slots[0])) || {
+      key: "08:00",
+      doseMl: state.waterReminder.bottleMl || 1000,
+      bottleNum: 1,
+      refills: state.waterReminder.refills || 3,
+      bottleMl: state.waterReminder.bottleMl || 1000,
+      isRefill: true
+    };
     if ("Notification" in window && Notification.permission === "default") {
       Notification.requestPermission().then(function () {
         renderWaterReminderUI();
-        triggerWaterNotification(dose, true);
+        triggerWaterNotification(sampleSlot, true);
       });
     } else {
-      triggerWaterNotification(dose, true);
+      triggerWaterNotification(sampleSlot, true);
     }
   });
 
@@ -1246,7 +1635,7 @@
   document.addEventListener("visibilitychange", function () {
     if (!document.hidden) {
       checkWaterReminders();
-      renderWaterReminderUI();
+      if (state.activeTab === "profile") renderWaterReminderUI();
     }
   });
 

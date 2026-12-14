@@ -174,13 +174,13 @@ Painel diário de **nutrição, hidratação, evolução corporal e plano alimen
 ### 6.1. Sub-aba `Diário`
 - **Navegação por data:** botões `‹`, `›` e `Hoje` (com rótulos amigáveis `Hoje`, `Ontem`, `Amanhã` ou `DD/MM`).
 - **Calorias & Macronutrientes:** barra de progresso de calorias (mostrando quanto resta ou excedeu da meta) e cartões individuais para **Proteína (g)**, **Carboidrato (g)** e **Gordura (g)**.
-- **Hidratação Diária & Notificações Inteligentes:** meta diária em `ml`, barra de progresso percentual, botões rápidos (`+200 ml`, `+300 ml`, `+500 ml`, `-200 ml`) e **sistema de lembretes programáveis** (`🔔 Lembretes`) — você define horário de início, horário de fim e dose por copo (`200` a `500 ml`), e o app divide sua meta automaticamente em horários distribuídos ao longo do dia (ex.: `3.000 ml` entre `08:00` e `22:00` em doses de `250 ml` = `12 lembretes` a cada `1h 16min`), disparando notificação nativa do navegador, vibração e alerta flutuante com botão rápido `✓ Bebi +X ml` (pausando automaticamente ao atingir a meta do dia).
+- **Hidratação Diária (Garrafa 1L):** meta diária em `ml` com contagem de garrafas (`ex.: 0/3 garrafas de 1L`), barra de progresso percentual e botões rápidos (`+250 ml`, `+500 ml`, `+1 Garrafa (1L)`, `-250 ml`).
 - **Refeições do Dia:** 4 blocos (`Café da Manhã`, `Almoço`, `Lanches`, `Jantar`) com total calórico por refeição, remoção individual de itens e botão `+ Adicionar`.
-- **Modal `Registrar Alimento` (seleção em botões + 3 modos de entrada):**
+- **Modal `Registrar Alimento` (seleção em botões + IA Gemini):**
   - Seletor de refeição em **4 botões rápidos** (`☕ Café da Manhã`, `🍽️ Almoço`, `🥪 Lanches`, `🌙 Jantar`), pré-selecionado automaticamente ao abrir pelo card da refeição.
-  1. **Catálogo:** busca instantânea em **20 alimentos brasileiros padrão** + alimentos personalizados criados pelo usuário, com ajuste fino de porção em `g/ml` e prévia proporcional automática de kcal/macros.
-  2. **Texto Rápido:** parser em linguagem natural (ex.: `"2 ovos mexidos, 1 pão francês e 150g de frango"`) que identifica quantidades, gramagens e alimentos comuns e calcula automaticamente calorias e macros.
-  3. **Novo Alimento:** cadastra um alimento personalizado (nome, porção base, kcal, proteína, carboidrato, gordura), salva no catálogo e já adiciona à refeição.
+  - **1. ✨ Texto (IA Gemini):** escreva naturalmente o que comeu e o **Gemini** identifica cada item, estima gramas, calorias e macros (Tabela TACO) com prévia revisável antes de registrar (inclui estimativa rápida offline se a chave ainda não estiver configurada).
+  - **2. 📷 Foto do Prato (IA Gemini + Câmera):** tire foto na hora pela câmera (`getUserMedia` + fallback nativo `capture="environment"`) ou envie da galeria; a imagem é comprimida automaticamente em canvas e analisada pela visão multimodal do Gemini para identificar cada alimento do prato e estimar calorias/macros.
+  - **3. ✏️ Manual:** registro direto de rótulos/porções manuais.
 
 ### 6.2. Sub-aba `Progresso`
 - **Consistência Calórica (Últimos 7 dias):** gráfico de barras comparando o consumo diário com a meta, exibindo **Média diária** e **Dias na meta** (`<= 108%` da meta).
@@ -197,6 +197,8 @@ Painel diário de **nutrição, hidratação, evolução corporal e plano alimen
 ### 6.4. Sub-aba `Ajustes`
 - **Calculadora de Metas (Mifflin-St Jeor — TMB / TDEE):** calcula automaticamente calorias diárias conforme sexo, idade, peso, altura, nível de atividade (`1.2` a `1.725`) e objetivo (`Perder peso: -20%`, `Manter`, `Ganhar massa: +15%`), derivando metas de **Proteína** (`2,0 g/kg` para perda / `1,8 g/kg` para manutenção ou ganho), **Gordura** (`28%` das kcal), **Carboidrato** (restante calórico) e **Água** (`35 ml/kg` arredondado de 50 em 50 ml).
 - **Metas Diárias Manuais:** ajuste livre de calorias, água, proteína, carboidratos e gorduras.
+- **Notificações de Hidratação (Garrafa 1L / Recargas):** configura horário de início e fim, tamanho da garrafa (`500 ml`, `750 ml`, `1 L`, `1,5 L`), número de garrafas por dia (`ex.: 3× 1L = 3.000 ml`) e ritmo dos alertas (`Por garrafa 3×`, `Meia garrafa 500 ml`, `Copo 250 ml`), marcando os horários exatos de recarga (`🧴 G1`, `🧴 G2`, `🧴 G3`) e disparando notificação nativa, vibração e barra flutuante `✓ Bebi +X ml`.
+- **Inteligência Artificial (Gemini):** cadastro seguro local da chave da API Gemini (`aistudio.google.com/apikey`), escolha de modelo (`gemini-2.5-flash`, `gemini-2.5-flash-lite`, `gemini-2.0-flash`) e teste de conexão em 1 clique.
 - **Dados & Backup individual de Saúde:** exportar `saude-backup-AAAA-MM-DD.json`, importar JSON, restaurar exemplo ou zerar registros.
 
 ---
