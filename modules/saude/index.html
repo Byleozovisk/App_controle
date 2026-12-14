@@ -27,7 +27,7 @@
         <button type="button" class="tab" role="tab" data-tab="progress" aria-selected="false">Progresso</button>
         <button type="button" class="tab" role="tab" data-tab="profile" aria-selected="false">Ajustes</button>
       </div>
-      <button type="button" class="sync-btn" id="btnSync" title="Sincronização com Google Sheets (em breve)">
+      <button type="button" class="sync-btn" id="btnSync" title="Sincronização com Google Sheets">
         <span class="sdot" id="syncDot"></span>
         <span id="syncLbl">Conectar Sheets</span>
       </button>
@@ -166,10 +166,6 @@
           <div>
             <h2>Treinos Registrados</h2>
             <div class="sub" id="exListMeta">Atividades do dia selecionado e histórico recente</div>
-          </div>
-          <div class="acts" style="margin:0">
-            <button type="button" class="btn sm" id="btnGHealthSyncQuick">🔗 Conectar Google Health</button>
-            <button type="button" class="btn sm primary" id="btnNewWorkoutCard">+ Novo Treino</button>
           </div>
         </div>
         <div id="exTodayList" class="ex-list"></div>
@@ -396,32 +392,32 @@
         </section>
       </div>
 
-      <section class="panel" id="cardGHealthCfg">
+      <section class="panel" id="cardGFitCfg">
         <div class="panel-head">
           <div>
-            <h2>Google Health API (Exercícios &amp; Passos Automáticos)</h2>
-            <div class="sub">Importa passos, calorias ativas e treinos automaticamente via API oficial <code>health.googleapis.com/v4</code> (sucessora do Google Fit).</div>
+            <h2>Google Fit (Exercícios &amp; Passos Automáticos)</h2>
+            <div class="sub">Importa passos, treinos, distância e calorias do seu smartwatch via <strong>Google Fit REST API</strong> (<code>fitness/v1</code>).</div>
           </div>
-          <span class="tag" id="ghStatusTag">Desconectado</span>
+          <span class="tag" id="gfitStatusTag">Desconectado</span>
         </div>
-        <form id="formGHealthCfg" class="wr-panel wr-panel-settings">
+        <form id="formGFitCfg" class="wr-panel wr-panel-settings">
           <div class="fld">
-            <label for="inGhClientId">OAuth 2.0 Client ID (Google Cloud)</label>
-            <input type="text" id="inGhClientId" placeholder="1234567890-xxxxxxxx.apps.googleusercontent.com" autocomplete="off">
+            <label for="inGfitClientId">OAuth 2.0 Client ID (Google Cloud)</label>
+            <input type="text" id="inGfitClientId" placeholder="1234567890-xxxxxxxx.apps.googleusercontent.com" autocomplete="off">
           </div>
-          <div class="ai-cfg-msg" id="ghCfgMsg">Gratuito para uso pessoal (modo Teste no Google Cloud, sem custo até 100 usuários).</div>
+          <div class="ai-cfg-msg" id="gfitCfgMsg">Após conectar aqui, a aba Exercícios sincroniza passos e treinos do Google Fit automaticamente.</div>
           <div class="wr-acts">
-            <button type="submit" class="btn sm primary" id="btnGhConnect">🔗 Conectar Google Health</button>
-            <button type="button" class="btn sm" id="btnGhSyncNow" hidden>↻ Sincronizar agora</button>
-            <button type="button" class="btn sm danger" id="btnGhDisconnect" hidden>Desconectar</button>
+            <button type="submit" class="btn sm primary" id="btnGfitConnect">🔗 Conectar Google Fit</button>
+            <button type="button" class="btn sm" id="btnGfitSyncNow" hidden>↻ Sincronizar agora</button>
+            <button type="button" class="btn sm danger" id="btnGfitDisconnect" hidden>Desconectar</button>
           </div>
           <details style="margin-top:6px;border-top:1px solid var(--line);padding-top:10px">
-            <summary style="font-size:13px;font-weight:600;cursor:pointer">Como gerar seu Client ID gratuito (4 passos)</summary>
+            <summary style="font-size:13px;font-weight:600;cursor:pointer">Como conectar ao Google Fit (4 passos)</summary>
             <ol class="sub" style="margin:8px 0 0;padding-left:18px;line-height:1.55">
-              <li>Acesse <b>console.cloud.google.com</b>, crie um projeto e ative a <b>Google Health API</b>.</li>
+              <li>Acesse <b>console.cloud.google.com</b>, selecione ou crie um projeto e ative a <b>Fitness API</b> (<code>fitness.googleapis.com</code>).</li>
               <li>Em <b>APIs e serviços &gt; Tela de permissão OAuth</b>, escolha <b>Externo</b> (modo Teste) e adicione seu e-mail do Google em <b>Usuários de teste</b>.</li>
-              <li>Em <b>Credenciais &gt; Criar credenciais &gt; ID do cliente OAuth</b>, selecione <b>Aplicativo da Web</b> e adicione a origem atual (<code id="ghOriginHint"></code>) em <b>Origens JavaScript autorizadas</b>.</li>
-              <li>Copie o <b>ID do cliente</b> (<code>...apps.googleusercontent.com</code>), cole acima e clique em <b>Conectar Google Health</b>.</li>
+              <li>Em <b>Credenciais &gt; Criar credenciais &gt; ID do cliente OAuth</b>, selecione <b>Aplicativo da Web</b> e adicione a origem atual (<code id="gfitOriginHint"></code>) em <b>Origens JavaScript autorizadas</b>.</li>
+              <li>Copie o <b>ID do cliente</b> (<code>...apps.googleusercontent.com</code>), cole acima e clique em <b>Conectar Google Fit</b>.</li>
             </ol>
           </details>
         </form>
@@ -661,6 +657,46 @@
       <button type="button" class="btn sm primary" id="btnWrDrinkNow">✓ Bebi</button>
       <button type="button" class="btn sm" id="btnWrDismiss">Depois</button>
     </div>
+  </div>
+
+  <!-- MODAL: SINCRONIZAÇÃO GOOGLE SHEETS -->
+  <div class="ov" id="mdSync" hidden role="dialog" aria-modal="true" aria-labelledby="mdSyncT">
+    <form class="dlg" id="fSync" style="max-width:480px">
+      <h2 id="mdSyncT">Sincronização (Google Sheets)</h2>
+      <div class="sub" style="margin:-8px 0 12px">Conecte a planilha de Saúde para sincronizar celular e PC automaticamente.</div>
+      <div class="sy-stat" id="syStat">Nenhuma planilha conectada neste aparelho.</div>
+      <div class="fld">
+        <label for="syUrl">URL do Web App (Apps Script)</label>
+        <input type="url" id="syUrl" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off">
+      </div>
+      <div class="fld">
+        <label for="syToken">Token de segurança (mesmo do Code.gs)</label>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input type="password" id="syToken" placeholder="Mínimo 8 caracteres" autocomplete="new-password" style="flex:1">
+          <button type="button" class="btn" id="syToggleTk" title="Mostrar ou ocultar token" aria-label="Mostrar ou ocultar token">👁️</button>
+          <button type="button" class="btn" id="syGenTk" title="Gerar token aleatório seguro">🔑 Gerar</button>
+        </div>
+      </div>
+      <div class="acts" style="justify-content:flex-end">
+        <button type="button" class="btn" id="syCancel">Fechar</button>
+        <button type="submit" class="btn primary">Salvar e Sincronizar</button>
+      </div>
+      <details style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px">
+        <summary style="font-size:14px;font-weight:600;cursor:pointer">Passo a passo &amp; opções avançadas</summary>
+        <ol class="sy-steps">
+          <li>Abra sua planilha <b>Banco de Dados Saúde</b> no Google Sheets e vá em <b>Extensões &gt; Apps Script</b>.</li>
+          <li>Cole o código do backend (botão abaixo, já com seu token) e salve.</li>
+          <li>Clique em <b>Implantar &gt; Nova implantação &gt; App da Web</b> (Executar como: <b>Eu</b> | Acesso: <b>Qualquer pessoa</b>).</li>
+          <li>Cole a URL <code>/exec</code> acima e clique em <b>Salvar e Sincronizar</b>.</li>
+        </ol>
+        <div class="sy-grid">
+          <button type="button" class="btn" id="syCopyCode">📋 Copiar código Apps Script</button>
+          <button type="button" class="btn" id="syPush">↑ Enviar local → Sheets</button>
+          <button type="button" class="btn" id="syPull">↓ Baixar Sheets → Aparelho</button>
+          <button type="button" class="btn danger" id="syOff">Desconectar</button>
+        </div>
+      </details>
+    </form>
   </div>
 
   <div class="toast" id="saudeToast" hidden></div>

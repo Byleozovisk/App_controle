@@ -1616,3 +1616,44 @@ textarea {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ==========================================================================
+   SINCRONIZAÇÃO GOOGLE SHEETS (PADRÃO FINANCEIRO / TRABALHO)
+   ========================================================================== */
+.sync-btn.ok .sdot { background: var(--green); }
+.sync-btn.busy .sdot { background: var(--sky, #0284c7); animation: saudePulseDot 1s infinite; }
+.sync-btn.dirty .sdot { background: var(--amber, #d97706); }
+.sync-btn.err .sdot { background: var(--red); }
+@keyframes saudePulseDot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .4; transform: scale(.85); } }
+
+.sy-stat {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font-size: 13px;
+  margin-bottom: 12px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+.sy-stat.ok { border-color: var(--green); color: var(--green); }
+.sy-stat.err { border-color: var(--red); color: var(--red); }
+
+.sy-steps {
+  margin: 8px 0 12px;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.sy-steps li { margin-bottom: 4px; }
+
+.sy-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+@media (max-width: 460px) {
+  .sy-grid { grid-template-columns: 1fr; }
+}

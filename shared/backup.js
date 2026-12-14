@@ -5,6 +5,7 @@
     "controle-vida-theme",
     "controle-vida-tab",
     "controle-vida-sidebar-collapsed",
+    "controle-vida-home-widgets-v1",
     "metas-eficiencia-v2",
     "leads-eficiencia-v3",
     "agendamentos-v1",
@@ -25,7 +26,11 @@
     "app_do_breno_v1",
     "saude_controle_v1",
     "saude_gemini_cfg_v1",
+    "saude_gfit_cfg_v1",
     "saude_ghealth_cfg_v1",
+    "saude_sheets_url",
+    "saude_sheets_token",
+    "saude_sheets_last_sync",
     "segue_a_nutri_v2"
   ];
 

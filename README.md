@@ -184,10 +184,10 @@ Painel diário de **nutrição, hidratação, exercícios, evolução corporal e
   - **3. ✏️ Manual:** registro direto de rótulos/porções manuais.
 
 ### 6.2. Sub-aba `Exercícios`
-- **Atividade do Dia & 7 Dias:** calorias gastas no dia (integrando treinos manuais e calorias ativas do Google Health sem duplicar), minutos ativos e resumo dos últimos 7 dias (treinos, minutos e kcal).
+- **Atividade do Dia & 7 Dias:** calorias gastas no dia, minutos ativos e resumo dos últimos 7 dias (treinos, minutos e kcal).
 - **Passos Diários:** meta diária (`8.000 passos`), barra de progresso e atalhos (`+1.000`, `+2.500`, `+5.000`, `Definir`).
 - **Registro de Treinos (`+ Novo Treino`):** 6 modalidades (`Musculação`, `Corrida`, `Caminhada`, `Ciclismo`, `Natação`, `Cardio / Outro`), cálculo automático de calorias por MET + peso do perfil, distância opcional (`km`) e passos.
-- **Sincronização Automática com Google Health API v4 (`health.googleapis.com/v4`):** botão rápido `🔗 Conectar Google Health` / `↻ Google Health • HH:mm` e auto-sync silencioso ao abrir ou retornar à aba, importando automaticamente passos, calorias ativas e treinos (com deduplicação via `googleHealthId`).
+- **Sincronização Automática com Google Fit (`fitness/v1`):** uma vez conectado em **Ajustes → Google Fit**, a aba `Exercícios` sincroniza silenciosamente passos, treinos, distância e calorias do smartwatch (filtrando sessões de sono/inatividade e evitando duplicatas via `googleFitId`).
 
 ### 6.3. Sub-aba `Progresso`
 - **Consistência Calórica (Últimos 7 dias):** gráfico de barras comparando o consumo diário com a meta, exibindo **Média diária** e **Dias na meta** (`<= 108%` da meta).
@@ -198,7 +198,7 @@ Painel diário de **nutrição, hidratação, exercícios, evolução corporal e
 - **Metas Diárias Manuais:** ajuste livre de calorias, água, proteína, carboidratos e gorduras.
 - **Notificações de Hidratação (Garrafa 1L / Recargas):** configura horário de início e fim, tamanho da garrafa (`500 ml`, `750 ml`, `1 L`, `1,5 L`), número de garrafas por dia (`ex.: 3× 1L = 3.000 ml`) e ritmo dos alertas (`Por garrafa 3×`, `Meia garrafa 500 ml`, `Copo 250 ml`), marcando os horários exatos de recarga (`🧴 G1`, `🧴 G2`, `🧴 G3`) e disparando notificação nativa, vibração e barra flutuante `✓ Bebi +X ml`.
 - **Inteligência Artificial (Gemini):** cadastro seguro local da chave da API Gemini (`aistudio.google.com/apikey`), escolha de modelo (`gemini-2.5-flash`, `gemini-2.5-flash-lite`, `gemini-2.0-flash`) e teste de conexão em 1 clique.
-- **Google Health API (OAuth 2.0):** cadastro do `Client ID` gratuito do Google Cloud (modo Teste), guia passo a passo com a origem atual, conexão via Google Identity Services e sincronização sob demanda/automática.
+- **Google Fit (OAuth 2.0):** cadastro do `Client ID` do Google Cloud (`Fitness API`), guia passo a passo com a origem atual, conexão via Google Identity Services e sincronização sob demanda/automática (a conexão fica concentrada em **Ajustes**, sem botões extras na aba principal de Exercícios).
 - **Plano Alimentar (Nutricionista):** importação via texto colado ou arquivo `.txt` (organiza automaticamente Refeições, Suplementos e Orientações) exibido em modo somente leitura no `Diário`.
 - **Dados & Backup individual de Saúde:** exportar `saude-backup-AAAA-MM-DD.json`, importar JSON, restaurar exemplo ou zerar registros.
 
@@ -284,6 +284,7 @@ Chaves utilizadas na aplicação e contempladas pelo `shared/backup.js`:
 | `controle-vida-theme` | Shell (`theme.js`) | Tema escolhido (`auto`, `light`, `dark`) |
 | `controle-vida-tab` | Shell (`app.js`) | Último módulo aberto |
 | `controle-vida-sidebar-collapsed` | Shell (`app.js`) | Estado recolhido/expandido da barra lateral (`0`/`1`) |
+| `controle-vida-home-widgets-v1` | Início (`modules/inicio`) | Ordem, visibilidade e largura (`1 col` / `2 col`) dos blocos na página inicial |
 | `metas-eficiencia-v2` | Trabalho | Metas mensais personalizadas (`min`, `alvo`, `sup`) |
 | `leads-eficiencia-v3` | Trabalho | Carteira mensal de leads (Fases 1–6 + Perdidos) |
 | `premio-rv-v1` | Trabalho | Metas mensais de prêmio, lançamentos diários, Zero SAC, Monitoria e Modo Férias |
@@ -293,7 +294,8 @@ Chaves utilizadas na aplicação e contempladas pelo `shared/backup.js`:
 | `fin_sheets_url`, `fin_sheets_token`, `fin_sheets_last_sync` | Financeiro | Configuração e horário da sync do Financeiro (migra legados `financeiro_sheets_url` e `financeiro_last_sync`) |
 | `saude_controle_v1` | Saúde | Perfil TMB, metas, diário alimentar/água, exercícios/passos, histórico de peso e plano alimentar (migra legado `segue_a_nutri_v2`) |
 | `saude_gemini_cfg_v1` | Saúde | Chave local da API Gemini e modelo selecionado |
-| `saude_ghealth_cfg_v1` | Saúde | OAuth 2.0 Client ID e estado/horário da sincronização com Google Health API v4 |
+| `saude_gfit_cfg_v1` | Saúde | OAuth 2.0 Client ID e estado/horário da sincronização com Google Fit REST API (`fitness/v1`) |
+| `saude_sheets_url`, `saude_sheets_token`, `saude_sheets_last_sync` | Saúde | Configuração e horário da sincronização automática da aba Saúde com Google Sheets (`SAUDE_*`) |
 | `metas-pessoais-v1` | Metas | Lista de metas pessoais com categoria, prazo e progresso |
 | `notas-diarias-v1` | Notas | Cache local das notas Markdown do cofre |
 | `notas-pastas-v1` | Notas | Árvore de pastas e subpastas do cofre |
@@ -307,11 +309,12 @@ Chaves utilizadas na aplicação e contempladas pelo `shared/backup.js`:
 ### Globais (Shell Principal)
 | Atalho | Ação |
 | :--- | :--- |
-| `Alt + 1` | Abrir módulo **Trabalho** |
-| `Alt + 2` | Abrir módulo **Financeiro** |
-| `Alt + 3` | Abrir módulo **Saúde** |
-| `Alt + 4` | Abrir módulo **Metas** |
-| `Alt + 5` | Abrir módulo **Notas** |
+| `Alt + 1` | Abrir módulo **Início** (Painel de Widgets) |
+| `Alt + 2` | Abrir módulo **Trabalho** |
+| `Alt + 3` | Abrir módulo **Financeiro** |
+| `Alt + 4` | Abrir módulo **Saúde** |
+| `Alt + 5` | Abrir módulo **Metas** |
+| `Alt + 6` | Abrir módulo **Notas** |
 | `Esc` | Fechar modal aberto (Backup ou modais internos dos módulos) |
 
 ### Módulo Notas
@@ -331,7 +334,7 @@ Controle_V11.8/
 ├── app.css                     # Estilos do Shell V22 + responsividade mobile
 ├── app.js                      # Roteamento de módulos, tema, sidebar, backup e registro do SW
 ├── manifest.json               # Manifesto PWA (ícones, tema #122B22, modo standalone)
-├── sw.js                       # Service Worker (cache controle-vida-v38, network-first + fallback offline)
+├── sw.js                       # Service Worker (cache controle-vida-v43, network-first + fallback offline)
 ├── README.md                   # Esta documentação
 ├── shared/
 │   ├── tokens.css              # Design tokens V22 (claro/escuro + cores semânticas)
@@ -342,6 +345,10 @@ Controle_V11.8/
 │   ├── icon-192.png            # Ícone PWA 192×192
 │   └── icon-512.png            # Ícone PWA 512×512
 └── modules/
+    ├── inicio/                 # Página Inicial personalizável com 10 widgets Bento (drag & drop, 1/2 col)
+    │   ├── index.html
+    │   ├── style.css
+    │   └── script.js
     ├── trabalho/               # Eficiência, Prêmio/RV (17 faixas), Simulação, Retornos + Sheets Sync
     │   ├── index.html
     │   ├── style.css
@@ -350,7 +357,7 @@ Controle_V11.8/
     │   ├── index.html
     │   ├── style.css
     │   └── script.js
-    ├── saude/                  # Diário Calórico/Macros/IA Gemini, Água, Exercícios (Google Health API v4), Progresso/IMC e Ajustes
+    ├── saude/                  # Diário Calórico/Macros/IA Gemini, Água, Exercícios (Google Fit), Progresso/IMC e Ajustes
     │   ├── index.html
     │   ├── style.css
     │   └── script.js

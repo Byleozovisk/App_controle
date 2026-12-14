@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Início • Controle Vida</title>
+  <meta name="theme-color" content="#122B22">
+  <link rel="manifest" href="../../manifest.json">
+  <link rel="icon" type="image/svg+xml" href="../../shared/icon.svg">
+  <link rel="icon" type="image/png" href="../../shared/icon-192.png">
+  <link rel="apple-touch-icon" href="../../shared/icon-512.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="../../shared/theme.js"></script>
+  <link rel="stylesheet" href="../../shared/tokens.css">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="../../shared/v22-module.css">
+</head>
+<body data-module="inicio">
+  <div class="wrap">
+    <header class="banner home-banner">
+      <div class="banner-title">
+        <h1 id="homeGreeting">Painel Inicial</h1>
+      </div>
+      <p id="homeSub">Visão geral em blocos com os principais dados das suas abas.</p>
+      <button type="button" class="fer-btn" id="btnCustomize" aria-pressed="false" title="Escolher blocos e editar o layout do painel">⚙ Personalizar</button>
+    </header>
+
+    <!-- PAINEL UNIFICADO DE PERSONALIZAÇÃO (ESCOLHER BLOCOS + EDITAR LAYOUT) -->
+    <section class="panel customize-panel" id="customizePanel" hidden aria-label="Personalizar painel inicial">
+      <div class="cust-head">
+        <div>
+          <h2>Personalizar Painel</h2>
+          <p class="sub" style="margin:2px 0 0">Marque os blocos que deseja exibir e arraste os cartões abaixo (ou use <b>← →</b> e <b>1 col / 2 col</b>) para ajustar o layout.</p>
+        </div>
+        <div class="cust-head-acts">
+          <button type="button" class="btn sm" id="btnResetWidgets">↺ Restaurar padrão</button>
+        </div>
+      </div>
+      <div id="widgetCatalogChips" class="wchip-groups"></div>
+    </section>
+
+    <main id="widgetGrid" class="bento-grid" aria-live="polite"></main>
+
+    <section class="panel home-empty" id="homeEmpty" hidden>
+      <h2>Nenhum bloco selecionado</h2>
+      <p class="sub">Clique em <b>Personalizar</b> para escolher quais blocos exibir na sua tela inicial.</p>
+    </section>
+  </div>
+
+  <div class="toast" id="homeToast" hidden></div>
+
+  <script src="script.js"></script>
+</body>
+</html>

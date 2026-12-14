@@ -122,6 +122,10 @@
 }
 
 /* Base & Typography */
+html {
+  scrollbar-gutter: stable;
+}
+
 body {
   background: var(--bg);
   color: var(--ink);
@@ -594,6 +598,12 @@ body[data-module="financeiro"] .kpi .k-val {
 }
 
 /* Cores semânticas distintas para Mínima (âmbar), Alvo (verde) e Superação (azul) */
+.tag:not(.red):not(.amber):not(.green):not(.blue):not(.purple) {
+  background: var(--surface-alt);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
 .tag.red {
   background: var(--red);
   color: #FFFFFF;
@@ -968,22 +978,23 @@ summary {
     font-size: 18px;
   }
 
-  body[data-module="financeiro"] .chips {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    max-width: 100%;
-    padding-bottom: 4px;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
+  body[data-module="financeiro"] .tab-long {
+    display: none;
   }
 
-  body[data-module="financeiro"] .chips::-webkit-scrollbar {
-    display: none;
+  body[data-module="financeiro"] .chips {
+    flex-wrap: wrap;
+    overflow: visible;
+    max-width: 100%;
+    gap: 6px;
+    padding-bottom: 0;
   }
 
   body[data-module="financeiro"] .chip {
     flex: none;
     white-space: nowrap;
+    padding: 5px 10px;
+    font-size: 12px;
   }
 
   /* Saúde macros & botões de água confortáveis para toque */

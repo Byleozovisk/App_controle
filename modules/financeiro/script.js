@@ -116,7 +116,9 @@
         }
       }
     }catch(e){}
-    return createDemoData();
+    const demo = createDemoData();
+    try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(demo)); }catch(e){}
+    return demo;
   }
 
   let state = loadState();

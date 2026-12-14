@@ -1315,7 +1315,6 @@
     }
   });
 
-  document.getElementById("btnNewNote").addEventListener("click", function () { createNewNote(); });
   document.getElementById("btnTreeNewNote").addEventListener("click", function () { createNewNote(); });
   document.getElementById("btnTabNewNote").addEventListener("click", function () { createNewNote(); });
   document.getElementById("btnEmptyNewNote").addEventListener("click", function () { createNewNote(); });
@@ -2798,7 +2797,6 @@
     fitGraphToView();
     drawGraphFrame();
   }
-  document.getElementById("btnFitGraph").addEventListener("click", doFitGraph);
   document.getElementById("btnGraphFitFab").addEventListener("click", doFitGraph);
   document.getElementById("btnGraphZoomIn").addEventListener("click", function () {
     var wrap = graphCanvas.parentElement;

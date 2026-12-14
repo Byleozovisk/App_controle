@@ -6,12 +6,21 @@
 
   var MODULES = [
     {
+      id: "inicio",
+      label: "Início",
+      shortLabel: "Início",
+      subtitle: "Painel com widgets",
+      src: "modules/inicio/index.html",
+      eager: true,
+      icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>'
+    },
+    {
       id: "trabalho",
       label: "Trabalho",
       shortLabel: "Trabalho",
       subtitle: "Metas, RV & Retornos",
       src: "modules/trabalho/index.html",
-      eager: true,
+      eager: false,
       icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M2 13h20"/></svg>'
     },
     {
@@ -27,7 +36,7 @@
       id: "saude",
       label: "Saúde",
       shortLabel: "Saúde",
-      subtitle: "Treinos, sono & hábitos",
+      subtitle: "Diário, exercícios & água",
       src: "modules/saude/index.html",
       eager: false,
       icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.5-1.4 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.1 3 5.5l7 7Z"/></svg>'
@@ -69,7 +78,7 @@
       if (saved === "metas-notas") saved = "metas";
       if (MODULES.some(function (m) { return m.id === saved; })) return saved;
     } catch (e) {}
-    return "trabalho";
+    return "inicio";
   }
 
   function ensureFrame(mod) {
@@ -135,6 +144,10 @@
 
     mobileTitle.textContent = mod.label;
     document.title = mod.label + " • Controle Vida";
+
+    if (activeId === "inicio" && frames.inicio) {
+      try { frames.inicio.contentWindow.postMessage({ type: "cv-refresh" }, "*"); } catch (e) {}
+    }
   }
 
   /* Tema */
@@ -282,6 +295,14 @@
     var h = (window.location.hash || "").replace(/^#/, "");
     if (MODULES.some(function (m) { return m.id === h; }) && h !== activeId) {
       selectTab(h);
+    }
+  });
+
+  window.addEventListener("message", function (ev) {
+    if (!ev || !ev.data || ev.data.type !== "cv-nav") return;
+    var target = String(ev.data.tab || "");
+    if (MODULES.some(function (m) { return m.id === target; })) {
+      selectTab(target);
     }
   });
 

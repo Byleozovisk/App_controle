@@ -14,6 +14,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="../../shared/theme.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" crossorigin="anonymous" defer></script>
+<link rel="stylesheet" href="../../shared/tokens.css">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="../../shared/v22-module.css">
 </head>
@@ -22,8 +23,8 @@
   <!-- TOP NAVIGATION (DESIGN CONTROLE v11.8) -->
   <div class="top">
     <div class="tabs" role="tablist" aria-label="Abas do Financeiro">
-      <button class="tab" role="tab" aria-selected="true" data-tab="dia">Previsão Dia a Dia</button>
-      <button class="tab" role="tab" aria-selected="false" data-tab="resumo">Resumo &amp; Mês a Mês</button>
+      <button class="tab" role="tab" aria-selected="true" data-tab="dia"><span class="tab-long">Previsão </span>Dia a Dia</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="resumo"><span class="tab-long">Resumo &amp; </span>Mês a Mês</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="economias">Economias</button>
     </div>
     <button type="button" class="sync-btn" id="btnSync" title="Sincronizar dados com Google Sheets">
