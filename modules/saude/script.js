@@ -1479,12 +1479,32 @@
   /* ==========================================================================
      INTELIGÊNCIA ARTIFICIAL (GEMINI) — TEXTO & FOTO DO PRATO / CÂMERA
      ========================================================================== */
-  var geminiCfg = { apiKey: "", model: "gemini-2.5-flash" };
+  var DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite";
+  var GEMINI_FALLBACK_MODELS = [
+    "gemini-3.1-flash-lite",
+    "gemini-3.5-flash-lite",
+    "gemini-3-flash-preview",
+    "gemini-3.8-flash"
+  ];
+  var lastGeminiModelUsed = DEFAULT_GEMINI_MODEL;
+
+  function isRetiredGeminiModel(m) {
+    var s = String(m || "").trim().toLowerCase().replace(/^models\//, "");
+    return !s || /^gemini-[12]\./.test(s);
+  }
+
+  var geminiCfg = { apiKey: "", model: DEFAULT_GEMINI_MODEL };
   try {
     var savedAi = JSON.parse(localStorage.getItem(GEMINI_CFG_KEY) || "null");
     if (savedAi && typeof savedAi === "object") {
       geminiCfg.apiKey = String(savedAi.apiKey || "").trim();
-      geminiCfg.model = String(savedAi.model || "gemini-2.5-flash").trim() || "gemini-2.5-flash";
+      var savedModel = String(savedAi.model || "").trim().replace(/^models\//, "");
+      if (isRetiredGeminiModel(savedModel)) {
+        geminiCfg.model = DEFAULT_GEMINI_MODEL;
+        try { localStorage.setItem(GEMINI_CFG_KEY, JSON.stringify(geminiCfg)); } catch (e2) {}
+      } else {
+        geminiCfg.model = savedModel;
+      }
     }
   } catch (e) {}
 
@@ -1501,7 +1521,17 @@
     var hasKey = !!(geminiCfg.apiKey && geminiCfg.apiKey.length >= 10);
 
     if (keyIn && document.activeElement !== keyIn) keyIn.value = geminiCfg.apiKey;
-    if (modSel) modSel.value = geminiCfg.model || "gemini-2.5-flash";
+    if (modSel) {
+      var targetModel = geminiCfg.model || DEFAULT_GEMINI_MODEL;
+      var hasOpt = Array.prototype.some.call(modSel.options, function (o) { return o.value === targetModel; });
+      if (!hasOpt && targetModel) {
+        var extraOpt = document.createElement("option");
+        extraOpt.value = targetModel;
+        extraOpt.textContent = targetModel + " (Detectado automaticamente)";
+        modSel.appendChild(extraOpt);
+      }
+      modSel.value = targetModel;
+    }
     if (tag) {
       tag.textContent = hasKey ? "Conectado" : "Não configurada";
       tag.className = "tag " + (hasKey ? "green" : "");
@@ -1526,9 +1556,61 @@
     try {
       return JSON.parse(clean);
     } catch (e) {
-      var m = clean.match(/\{[\s\S]*\}/);
+      var m = clean.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
       if (m) return JSON.parse(m[0]);
       throw new Error("Não foi possível interpretar a resposta da IA.");
+    }
+  }
+
+  function extractItemsFromParsed(parsed) {
+    if (!parsed) return [];
+    if (Array.isArray(parsed)) {
+      if (parsed.length === 1 && parsed[0] && Array.isArray(parsed[0].items)) {
+        return parsed[0].items;
+      }
+      return parsed;
+    }
+    if (Array.isArray(parsed.items)) return parsed.items;
+    return [];
+  }
+
+  function isRetryableGeminiError(status, msg) {
+    if (status === 404 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504) {
+      return true;
+    }
+    return /no longer available|not found|deprecated|not supported|unavailable|overloaded|high demand|resource exhausted|deadline/i.test(String(msg || ""));
+  }
+
+  function isDeprecatedGeminiError(status, msg) {
+    return status === 404 || /no longer available|not found|deprecated|not supported/i.test(String(msg || ""));
+  }
+
+  async function discoverActiveGeminiModels(apiKey) {
+    try {
+      var res = await fetch("https://generativelanguage.googleapis.com/v1beta/models?key=" + encodeURIComponent(apiKey));
+      if (!res.ok) return [];
+      var data = await res.json().catch(function () { return null; });
+      var list = (data && Array.isArray(data.models)) ? data.models : [];
+      var candidates = [];
+      for (var i = 0; i < list.length; i++) {
+        var m = list[i];
+        var methods = Array.isArray(m && m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+        if (methods.indexOf("generateContent") === -1) continue;
+        var id = String((m && m.name) || "").replace(/^models\//, "").trim();
+        if (!id || !/^gemini-/i.test(id)) continue;
+        if (/tts|image|audio|embedding|transcribe|robotics|computer-use|nano-banana|latest$/i.test(id)) continue;
+        if (/^gemini-[12]\./i.test(id)) continue;
+        if (/flash/i.test(id)) candidates.push(id);
+      }
+      candidates.sort(function (a, b) {
+        var aLite = /lite/i.test(a) ? 0 : 1;
+        var bLite = /lite/i.test(b) ? 0 : 1;
+        if (aLite !== bLite) return aLite - bLite;
+        return b.localeCompare(a, undefined, { numeric: true });
+      });
+      return candidates.slice(0, 3);
+    } catch (e) {
+      return [];
     }
   }
 
@@ -1540,30 +1622,85 @@
       ? "Você é um nutricionista brasileiro especialista em porções reais (Tabela TACO). Analise a foto do prato (e eventual observação do usuário), identifique CADA alimento visível e estime porção em gramas (ou ml), calorias (kcal), proteína (g), carboidratos (g) e gorduras (g). Responda APENAS um JSON válido neste formato exato: {\"items\":[{\"name\":\"Nome em português\",\"grams\":120,\"kcal\":180,\"protein\":25.0,\"carbs\":10.0,\"fat\":4.5}]}. Use números positivos realistas e nomes claros em português."
       : "Você é um nutricionista brasileiro especialista em Tabela TACO. Analise o texto com o que o usuário comeu, separe CADA alimento com a quantidade mencionada (ou porção padrão brasileira se omitida) e estime gramas (ou ml), calorias (kcal), proteína (g), carboidratos (g) e gorduras (g). Responda APENAS um JSON válido neste formato exato: {\"items\":[{\"name\":\"Nome em português\",\"grams\":100,\"kcal\":150,\"protein\":10.0,\"carbs\":20.0,\"fat\":5.0}]}.";
 
-    var modelsToTry = [geminiCfg.model || "gemini-2.5-flash"];
-    if (modelsToTry.indexOf("gemini-2.0-flash") === -1) modelsToTry.push("gemini-2.0-flash");
+    var primaryModel = isRetiredGeminiModel(geminiCfg.model) ? DEFAULT_GEMINI_MODEL : geminiCfg.model;
+    var modelsToTry = [primaryModel];
+    for (var f = 0; f < GEMINI_FALLBACK_MODELS.length; f++) {
+      if (modelsToTry.indexOf(GEMINI_FALLBACK_MODELS[f]) === -1) {
+        modelsToTry.push(GEMINI_FALLBACK_MODELS[f]);
+      }
+    }
 
+    var payloadBody = JSON.stringify({
+      contents: [{ role: "user", parts: [{ text: prompt }].concat(parts) }],
+      generationConfig: {
+        temperature: 0.2,
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: "OBJECT",
+          properties: {
+            items: {
+              type: "ARRAY",
+              items: {
+                type: "OBJECT",
+                properties: {
+                  name: { type: "STRING" },
+                  grams: { type: "NUMBER" },
+                  kcal: { type: "NUMBER" },
+                  protein: { type: "NUMBER" },
+                  carbs: { type: "NUMBER" },
+                  fat: { type: "NUMBER" }
+                },
+                required: ["name", "grams", "kcal", "protein", "carbs", "fat"]
+              }
+            }
+          },
+          required: ["items"]
+        }
+      }
+    });
+
+    var timeoutMs = isPhoto ? 28000 : 15000;
     var lastErr = null;
+    var primaryWasDeprecated = false;
+    var discoveredTried = false;
+
     for (var i = 0; i < modelsToTry.length; i++) {
       var model = modelsToTry[i];
       var url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(geminiCfg.apiKey);
-      var res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: prompt }].concat(parts) }],
-          generationConfig: {
-            temperature: 0.2,
-            responseMimeType: "application/json"
-          }
-        })
-      });
+      var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, timeoutMs) : null;
+      var res = null;
+      try {
+        res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: payloadBody,
+          signal: ctrl ? ctrl.signal : undefined
+        });
+      } catch (fetchErr) {
+        if (timer) clearTimeout(timer);
+        var isTimeout = fetchErr && fetchErr.name === "AbortError";
+        lastErr = new Error(isTimeout ? ("Tempo limite excedido no modelo " + model + ".") : (fetchErr && fetchErr.message ? fetchErr.message : String(fetchErr)));
+        if (isTimeout && i + 1 < modelsToTry.length) continue;
+        throw lastErr;
+      }
+      if (timer) clearTimeout(timer);
 
       var json = await res.json().catch(function () { return null; });
       if (!res.ok) {
         var apiMsg = (json && json.error && json.error.message) ? json.error.message : ("HTTP " + res.status);
         lastErr = new Error(apiMsg);
-        if (res.status === 404 && i + 1 < modelsToTry.length) continue;
+        if (i === 0 && isDeprecatedGeminiError(res.status, apiMsg)) primaryWasDeprecated = true;
+        if (isRetryableGeminiError(res.status, apiMsg)) {
+          if (i + 1 === modelsToTry.length && !discoveredTried) {
+            discoveredTried = true;
+            var extraModels = await discoverActiveGeminiModels(geminiCfg.apiKey);
+            for (var d = 0; d < extraModels.length; d++) {
+              if (modelsToTry.indexOf(extraModels[d]) === -1) modelsToTry.push(extraModels[d]);
+            }
+          }
+          if (i + 1 < modelsToTry.length) continue;
+        }
         throw lastErr;
       }
 
@@ -1573,8 +1710,15 @@
 
       if (!textOut) throw new Error("A IA não retornou itens para esta entrada.");
       var parsed = extractJsonFromText(textOut);
-      var rawItems = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.items) ? parsed.items : []);
+      var rawItems = extractItemsFromParsed(parsed);
       if (!rawItems.length) throw new Error("Nenhum alimento foi identificado.");
+
+      lastGeminiModelUsed = model;
+      if (primaryWasDeprecated || isRetiredGeminiModel(geminiCfg.model)) {
+        geminiCfg.model = model;
+        saveGeminiCfg();
+        renderGeminiCfgUI();
+      }
 
       return rawItems.map(function (it) {
         return {
@@ -1599,9 +1743,9 @@
   document.getElementById("formGeminiCfg").addEventListener("submit", function (ev) {
     ev.preventDefault();
     var k = document.getElementById("inGeminiKey").value.trim();
-    var m = document.getElementById("selGeminiModel").value || "gemini-2.5-flash";
+    var m = document.getElementById("selGeminiModel").value || DEFAULT_GEMINI_MODEL;
     if (!k || k.length < 10) {
-      renderGeminiCfgUI("Informe uma chave válida da API Gemini (começa com AIza...).", "err");
+      renderGeminiCfgUI("Informe uma chave válida da API Gemini (começa com AIza... ou AQ....).", "err");
       return;
     }
     geminiCfg.apiKey = k;
@@ -1622,7 +1766,7 @@
   document.getElementById("btnTestGemini").addEventListener("click", async function () {
     var btn = this;
     var k = document.getElementById("inGeminiKey").value.trim();
-    var m = document.getElementById("selGeminiModel").value || "gemini-2.5-flash";
+    var m = document.getElementById("selGeminiModel").value || DEFAULT_GEMINI_MODEL;
     if (!k || k.length < 10) {
       renderGeminiCfgUI("Cole sua chave da API Gemini antes de testar.", "err");
       return;
@@ -1635,7 +1779,7 @@
     renderGeminiCfgUI("Testando conexão com " + m + "...");
     try {
       var items = await callGeminiNutrition([{ text: "1 banana prata média" }], false);
-      renderGeminiCfgUI("✓ Conectado! Teste: " + items[0].name + " (" + items[0].kcal + " kcal).", "ok");
+      renderGeminiCfgUI("✓ Conectado (" + lastGeminiModelUsed + ")! Teste: " + items[0].name + " (" + items[0].kcal + " kcal).", "ok");
       showToast("Gemini conectado com sucesso!");
     } catch (err) {
       renderGeminiCfgUI("Erro ao conectar: " + (err && err.message ? err.message : err), "err");

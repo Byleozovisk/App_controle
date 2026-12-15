@@ -197,7 +197,7 @@ Painel diário de **nutrição, hidratação, exercícios, evolução corporal e
 - **Calculadora de Metas (Mifflin-St Jeor — TMB / TDEE):** calcula automaticamente calorias diárias conforme sexo, idade, peso, altura, nível de atividade (`1.2` a `1.725`) e objetivo (`Perder peso: -20%`, `Manter`, `Ganhar massa: +15%`), derivando metas de **Proteína** (`2,0 g/kg` para perda / `1,8 g/kg` para manutenção ou ganho), **Gordura** (`28%` das kcal), **Carboidrato** (restante calórico) e **Água** (`35 ml/kg` arredondado de 50 em 50 ml).
 - **Metas Diárias Manuais:** ajuste livre de calorias, água, proteína, carboidratos e gorduras.
 - **Notificações de Hidratação (Garrafa 1L / Recargas):** configura horário de início e fim, tamanho da garrafa (`500 ml`, `750 ml`, `1 L`, `1,5 L`), número de garrafas por dia (`ex.: 3× 1L = 3.000 ml`) e ritmo dos alertas (`Por garrafa 3×`, `Meia garrafa 500 ml`, `Copo 250 ml`), marcando os horários exatos de recarga (`🧴 G1`, `🧴 G2`, `🧴 G3`) e disparando notificação nativa, vibração e barra flutuante `✓ Bebi +X ml`.
-- **Inteligência Artificial (Gemini):** cadastro seguro local da chave da API Gemini (`aistudio.google.com/apikey`), escolha de modelo (`gemini-2.5-flash`, `gemini-2.5-flash-lite`, `gemini-2.0-flash`) e teste de conexão em 1 clique.
+- **Inteligência Artificial (Gemini):** cadastro seguro local da chave da API Gemini (`aistudio.google.com/apikey`), escolha de modelo (`gemini-3.1-flash-lite`, `gemini-3.8-flash`, `gemini-3.5-flash-lite`, `gemini-3-flash-preview`) com fallback automático inteligente e teste de conexão em 1 clique.
 - **Google Fit (OAuth 2.0):** cadastro do `Client ID` do Google Cloud (`Fitness API`), guia passo a passo com a origem atual, conexão via Google Identity Services e sincronização sob demanda/automática (a conexão fica concentrada em **Ajustes**, sem botões extras na aba principal de Exercícios).
 - **Plano Alimentar (Nutricionista):** importação via texto colado ou arquivo `.txt` (organiza automaticamente Refeições, Suplementos e Orientações) exibido em modo somente leitura no `Diário`.
 - **Dados & Backup individual de Saúde:** exportar `saude-backup-AAAA-MM-DD.json`, importar JSON, restaurar exemplo ou zerar registros.
@@ -405,14 +405,14 @@ npm install
 npm run build:win
 ```
 Saídas limpas organizadas em **`builds/Windows/`**:
-- **`Controle-Vida-Setup-1.0.2.exe`**: instalador Windows (NSIS em Português) com atalho na Área de Trabalho e Menu Iniciar.
-- **`Controle-Vida-Portavel-1.0.2.exe`**: executável portável (roda direto sem precisar instalar).
+- **`Controle-Vida-Setup-1.0.3.exe`**: instalador Windows (NSIS em Português) com atalho na Área de Trabalho e Menu Iniciar.
+- **`Controle-Vida-Portavel-1.0.3.exe`**: executável portável (roda direto sem precisar instalar).
 
 ### Gerar APK Android (`.apk`)
 ```powershell
 npm run build:apk
 ```
 Saída limpa organizada em **`builds/Android/`**:
-- **`Controle-Vida-1.0.2.apk`**: APK assinado compatível com Android 6.0+ até Android 15 (com permissões mínimas de Internet, Câmera, Vibração e Notificações).
+- **`Controle-Vida-1.0.3.apk`**: APK assinado compatível com Android 6.0+ até Android 15 (com permissões mínimas de Internet, Câmera, Vibração e Notificações).
 
 > **Dica para compartilhar com namorada/amigos:** envie o arquivo `.exe` (Setup ou Portável) para PC ou o `.apk` para Android. Cada pessoa conecta sua própria planilha do Google Sheets / pasta do Drive / chave Gemini diretamente no aparelho — nenhum dado pessoal ou senha fica embutido no instalador.
