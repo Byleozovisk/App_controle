@@ -44,12 +44,14 @@
     </button>
     <div class="banner-ctrls">
       <div class="sel">
-        <label>Mês de referência</label>
-        <div class="month-nav">
-          <button type="button" class="date-btn" id="btnPrevMonth" aria-label="Mês anterior">&lsaquo;</button>
-          <span class="month-label" id="lblCurrentMonth">nov/26</span>
-          <button type="button" class="date-btn" id="btnNextMonth" aria-label="Próximo mês">&rsaquo;</button>
-          <button type="button" class="date-btn today" id="btnGoToday">Hoje</button>
+        <label id="mesL">Mês de referência</label>
+        <div class="mp">
+          <input type="hidden" id="mes">
+          <button type="button" class="mpb" id="mpb" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="mesL mpb">
+            <span id="mpt"></span>
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <ul class="mpl" id="mpl" role="listbox" aria-labelledby="mesL" hidden></ul>
         </div>
       </div>
     </div>
@@ -254,18 +256,6 @@
       <button class="close-x" data-close="modalCaixinha">&times;</button>
     </div>
     <div id="modalCxBody"></div>
-  </div>
-</div>
-
-<!-- POPOVER: SELETOR DE MÊS/ANO -->
-<div class="mp-pop" id="mpPop">
-  <div class="mp-card">
-    <div class="mp-yr">
-      <button type="button" class="btn btn-sm" id="mpPrevYr">&lsaquo;</button>
-      <span id="mpYearLbl">2026</span>
-      <button type="button" class="btn btn-sm" id="mpNextYr">&rsaquo;</button>
-    </div>
-    <div class="mp-months" id="mpMonthsGrid"></div>
   </div>
 </div>
 

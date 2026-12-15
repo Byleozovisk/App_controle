@@ -405,14 +405,14 @@ npm install
 npm run build:win
 ```
 Saídas limpas organizadas em **`builds/Windows/`**:
-- **`Controle-Vida-Setup-1.0.1.exe`**: instalador Windows (NSIS em Português) com atalho na Área de Trabalho e Menu Iniciar.
-- **`Controle-Vida-Portavel-1.0.1.exe`**: executável portável (roda direto sem precisar instalar).
+- **`Controle-Vida-Setup-1.0.2.exe`**: instalador Windows (NSIS em Português) com atalho na Área de Trabalho e Menu Iniciar.
+- **`Controle-Vida-Portavel-1.0.2.exe`**: executável portável (roda direto sem precisar instalar).
 
 ### Gerar APK Android (`.apk`)
 ```powershell
 npm run build:apk
 ```
 Saída limpa organizada em **`builds/Android/`**:
-- **`Controle-Vida-1.0.1.apk`**: APK assinado compatível com Android 6.0+ até Android 15 (com permissões mínimas de Internet, Câmera, Vibração e Notificações).
+- **`Controle-Vida-1.0.2.apk`**: APK assinado compatível com Android 6.0+ até Android 15 (com permissões mínimas de Internet, Câmera, Vibração e Notificações).
 
 > **Dica para compartilhar com namorada/amigos:** envie o arquivo `.exe` (Setup ou Portável) para PC ou o `.apk` para Android. Cada pessoa conecta sua própria planilha do Google Sheets / pasta do Drive / chave Gemini diretamente no aparelho — nenhum dado pessoal ou senha fica embutido no instalador.

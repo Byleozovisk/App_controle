@@ -131,7 +131,6 @@
   let viewYm = CURRENT_YM;
   let activeFilter = 'todos';
   let selectedDateStr = TODAY_STR;
-  let pickerYear = Number(CURRENT_YM.split('-')[0]);
   let chartInstance = null;
 
   // ===== PROJECTION ENGINE =====
@@ -171,16 +170,22 @@
     };
   }
 
-  function simulateTimeline(customState, targetYm){
+  function simulateTimeline(customState, targetYm, minStartYm){
     const s = customState;
     const baseRef = s.baseMonth || CURRENT_YM;
-    const startYm = ymCompare(baseRef, targetYm) <= 0 ? baseRef : targetYm;
-    let runningBalance = ymCompare(baseRef, targetYm) <= 0 ? (Number(s.baseBalance) || 0) : 0;
+    let startYm = baseRef;
+    if (ymCompare(targetYm, startYm) < 0) startYm = targetYm;
+    if (minStartYm && ymCompare(minStartYm, startYm) < 0) startYm = minStartYm;
+    const endYm = ymCompare(targetYm, startYm) >= 0 ? targetYm : startYm;
+    let runningBalance = startYm === baseRef ? (Number(s.baseBalance) || 0) : 0;
 
     const monthsMap = {};
     let cursorYm = startYm;
 
-    while (ymCompare(cursorYm, targetYm) <= 0){
+    while (ymCompare(cursorYm, endYm) <= 0){
+      if (cursorYm === baseRef){
+        runningBalance = Number(s.baseBalance) || 0;
+      }
       const opening = runningBalance;
       const totalDays = daysInMonth(cursorYm);
       const [cy, cm] = cursorYm.split('-').map(Number);
@@ -286,16 +291,24 @@
     if (sEl) sEl.textContent = meta.sub;
   }
 
+  function getOpeningSubtitle(ym){
+    const baseRef = state.baseMonth || CURRENT_YM;
+    const cmp = ymCompare(ym, baseRef);
+    if (cmp === 0) return 'Saldo base definido';
+    if (cmp > 0) return 'Transporte de ' + formatMonthShort(ymAdd(ym, -1));
+    return 'Anterior à base (' + formatMonthShort(baseRef) + ')';
+  }
+
   // ===== RENDERING =====
   function renderAll(){
     updateBannerMeta();
-    document.getElementById('lblCurrentMonth').textContent = formatMonthShort(viewYm);
+    syncMonthPicker();
     if (!selectedDateStr.startsWith(viewYm)){
       selectedDateStr = viewYm === CURRENT_YM ? TODAY_STR : `${viewYm}-01`;
     }
 
     const horizonYm = ymAdd(viewYm, 11);
-    const timeline = simulateTimeline(state, horizonYm);
+    const timeline = simulateTimeline(state, horizonYm, viewYm);
     const monthData = timeline[viewYm];
 
     renderDiaTab(monthData);
@@ -312,9 +325,12 @@
 
     document.getElementById('kpiDia').innerHTML = `
       <div class="kpi">
-        <div class="k-lbl">Saldo Inicial</div>
-        <div class="k-val">${formatBRL(monthData.opening)}</div>
-        <div class="k-sub">Transporte do mês anterior</div>
+        <div class="k-head">
+          <div class="k-lbl">Saldo Inicial</div>
+          <button type="button" class="k-edit-btn" data-edit-opening="1" title="Definir saldo inicial deste mês">✎ Editar</button>
+        </div>
+        <div class="k-val ${monthData.opening < 0 ? 'c-red' : ''}">${formatBRL(monthData.opening)}</div>
+        <div class="k-sub">${getOpeningSubtitle(viewYm)}</div>
       </div>
       <div class="kpi">
         <div class="k-lbl">Entradas</div>
@@ -465,7 +481,14 @@
     const diarioMedio = mData.sumDiarios / diasMes;
 
     document.getElementById('resumoKpis').innerHTML = `
-      <div class="kpi"><div class="k-lbl">Saldo Inicial</div><div class="k-val">${formatBRL(mData.opening)}</div></div>
+      <div class="kpi">
+        <div class="k-head">
+          <div class="k-lbl">Saldo Inicial</div>
+          <button type="button" class="k-edit-btn" data-edit-opening="1" title="Definir saldo inicial deste mês">✎ Editar</button>
+        </div>
+        <div class="k-val ${mData.opening < 0 ? 'c-red' : ''}">${formatBRL(mData.opening)}</div>
+        <div class="k-sub">${getOpeningSubtitle(viewYm)}</div>
+      </div>
       <div class="kpi"><div class="k-lbl">Saldo Previsto no Fim</div><div class="k-val ${mData.closing >= 0 ? 'c-green' : 'c-red'}">${formatBRL(mData.closing)}</div></div>
       <div class="kpi"><div class="k-lbl">Performance do Mês</div><div class="k-val ${perf >= 0 ? 'c-green' : 'c-red'}">${formatSignedBRL(perf)}</div></div>
       <div class="kpi"><div class="k-lbl">Economizado no Mês</div><div class="k-val c-amber">${formatBRL(mData.sumEconomias)}</div></div>
@@ -502,7 +525,8 @@
 
     if (window.Chart){
       if (chartInstance) chartInstance.destroy();
-      const isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const themeAttr = document.documentElement.getAttribute('data-theme');
+      const isDark = themeAttr ? themeAttr === 'dark' : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
       const gridColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)';
       const tickColor = isDark ? '#9aa7b6' : '#5f6b7a';
       chartInstance = new Chart(canvas, {
@@ -620,6 +644,63 @@
     }).join('');
   }
 
+  function openOpeningBalanceModal(){
+    const timeline = simulateTimeline(state, viewYm, viewYm);
+    const currentOpening = timeline[viewYm] ? Number(timeline[viewYm].opening) || 0 : (Number(state.baseBalance) || 0);
+    let sign = currentOpening < 0 ? 'neg' : 'pos';
+
+    document.getElementById('modalDay').classList.remove('open');
+    document.getElementById('modalCxTitle').textContent = 'Saldo Inicial — ' + formatMonthFull(viewYm);
+    document.getElementById('modalCxBody').innerHTML = `
+      <p style="font-size:13px;color:var(--muted);margin-top:0;line-height:1.45">
+        Defina o saldo de partida de <strong>${formatMonthFull(viewYm)}</strong>. Os meses seguintes recalcularão o transporte automaticamente a partir deste valor.
+      </p>
+      <div class="sign-grid" id="obSignGrid">
+        <button type="button" class="sign-btn" data-sign="pos" data-active="${sign === 'pos' ? 'true' : 'false'}">+ Positivo</button>
+        <button type="button" class="sign-btn" data-sign="neg" data-active="${sign === 'neg' ? 'true' : 'false'}">− Negativo</button>
+      </div>
+      <div class="fg">
+        <label for="obVal">Valor do Saldo Inicial (R$)</label>
+        <input type="text" id="obVal" inputmode="numeric" placeholder="R$ 0,00">
+      </div>
+      <div style="display:flex;gap:8px;margin-top:14px">
+        <button type="button" class="btn" id="btnZeroOpening">Zerar (R$ 0,00)</button>
+        <button type="button" class="btn btn-brand" style="flex:1" id="btnSaveOpening">Salvar Saldo Inicial</button>
+      </div>
+    `;
+    const valEl = document.getElementById('obVal');
+    attachCurrencyMask(valEl, Math.abs(currentOpening));
+    document.getElementById('modalCaixinha').classList.add('open');
+    setTimeout(() => valEl.focus(), 50);
+
+    document.getElementById('obSignGrid').onclick = (e) => {
+      const btn = e.target.closest('.sign-btn');
+      if (!btn) return;
+      sign = btn.dataset.sign;
+      document.querySelectorAll('#obSignGrid .sign-btn').forEach(b => {
+        b.setAttribute('data-active', b.dataset.sign === sign ? 'true' : 'false');
+      });
+    };
+
+    document.getElementById('btnSaveOpening').onclick = () => {
+      const absAmt = parseBRLInput(valEl.value);
+      const signedAmt = absAmt === 0 ? 0 : (sign === 'neg' ? -absAmt : absAmt);
+      state.baseMonth = viewYm;
+      state.baseBalance = Math.round(signedAmt * 100) / 100;
+      saveState();
+      document.getElementById('modalCaixinha').classList.remove('open');
+      renderAll();
+    };
+
+    document.getElementById('btnZeroOpening').onclick = () => {
+      state.baseMonth = viewYm;
+      state.baseBalance = 0;
+      saveState();
+      document.getElementById('modalCaixinha').classList.remove('open');
+      renderAll();
+    };
+  }
+
   function openDailyBudgetModal(){
     document.getElementById('modalDay').classList.remove('open');
     document.getElementById('modalCxTitle').textContent = 'Editar Orçamento Diário';
@@ -735,7 +816,7 @@
     const targetYm = dateVal.slice(0, 7);
     const plus3Ym = ymAdd(targetYm, 2);
 
-    const baseTimeline = simulateTimeline(state, plus3Ym);
+    const baseTimeline = simulateTimeline(state, plus3Ym, targetYm);
     const baseEnd = baseTimeline[targetYm] ? baseTimeline[targetYm].closing : 0;
 
     if (amount <= 0){
@@ -764,7 +845,7 @@
         : [...state.rules, simRule]
     };
 
-    const simTimeline = simulateTimeline(simulatedState, plus3Ym);
+    const simTimeline = simulateTimeline(simulatedState, plus3Ym, targetYm);
     const simEnd = simTimeline[targetYm] ? simTimeline[targetYm].closing : 0;
     const sim3m = simTimeline[plus3Ym] ? simTimeline[plus3Ym].closing : simEnd;
 
@@ -845,10 +926,6 @@
       }
     }
 
-    if (ymCompare(startDate.slice(0, 7), state.baseMonth) < 0){
-      state.baseMonth = startDate.slice(0, 7);
-    }
-
     const wasEditing = existingIdx >= 0;
     editingRuleId = null;
     saveState();
@@ -871,46 +948,87 @@
     });
   });
 
-  document.getElementById('btnPrevMonth').addEventListener('click', () => {
-    viewYm = ymAdd(viewYm, -1);
-    renderAll();
-  });
-  document.getElementById('btnNextMonth').addEventListener('click', () => {
-    viewYm = ymAdd(viewYm, 1);
-    renderAll();
-  });
-  document.getElementById('btnGoToday').addEventListener('click', () => {
-    viewYm = CURRENT_YM;
-    selectedDateStr = TODAY_STR;
-    renderAll();
-  });
+  // ===== SELETOR DE MÊS PERSONALIZADO (ESTILO TRABALHO) =====
+  const mesIn = document.getElementById('mes');
+  const mpBtn = document.getElementById('mpb');
+  const mpTxt = document.getElementById('mpt');
+  const mpList = document.getElementById('mpl');
+  let mpKeysRange = '';
 
-  // Month picker popover
-  document.getElementById('lblCurrentMonth').addEventListener('click', () => {
-    pickerYear = Number(viewYm.split('-')[0]);
-    renderMonthPicker();
-    document.getElementById('mpPop').classList.add('open');
-  });
-  document.getElementById('mpPrevYr').addEventListener('click', () => { pickerYear--; renderMonthPicker(); });
-  document.getElementById('mpNextYr').addEventListener('click', () => { pickerYear++; renderMonthPicker(); });
-  document.getElementById('mpPop').addEventListener('click', (e) => {
-    if (e.target.id === 'mpPop') e.target.classList.remove('open');
-  });
-
-  function renderMonthPicker(){
-    document.getElementById('mpYearLbl').textContent = pickerYear;
-    const grid = document.getElementById('mpMonthsGrid');
-    grid.innerHTML = MONTHS_PT.map((m, idx) => {
-      const ym = `${pickerYear}-${String(idx + 1).padStart(2,'0')}`;
-      return `<button type="button" class="mp-m ${ym === viewYm ? 'active' : ''}" data-pick-ym="${ym}">${m.toUpperCase()}</button>`;
-    }).join('');
+  function ymToIndex(ym){
+    const [y, m] = String(ym || CURRENT_YM).split('-').map(Number);
+    return y * 12 + (m - 1);
   }
-  document.getElementById('mpMonthsGrid').addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-pick-ym]');
-    if (!btn) return;
-    viewYm = btn.dataset.pickYm;
-    document.getElementById('mpPop').classList.remove('open');
+  function indexToYm(v){
+    return `${Math.floor(v / 12)}-${String((v % 12) + 1).padStart(2, '0')}`;
+  }
+
+  function syncMonthPicker(){
+    const curIdx = ymToIndex(CURRENT_YM);
+    let ini = curIdx - 12;
+    let fim = curIdx + 18;
+    const consider = (ym) => {
+      if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return;
+      const idx = ymToIndex(ym);
+      if (idx < ini) ini = idx;
+      if (idx > fim) fim = idx;
+    };
+    consider(viewYm);
+    consider(state.baseMonth);
+    (state.rules || []).forEach(r => { if (r && r.startDate) consider(r.startDate.slice(0, 7)); });
+
+    const rangeKey = `${ini}:${fim}`;
+    if (mpKeysRange !== rangeKey){
+      mpKeysRange = rangeKey;
+      const keys = [];
+      for (let v = ini; v <= fim; v++) keys.push(indexToYm(v));
+      mpList.innerHTML = keys.map(k => `<li role="option" tabindex="-1" data-k="${k}">${formatMonthFull(k)}${k === CURRENT_YM ? ' <small>(atual)</small>' : ''}</li>`).join('');
+    }
+    mesIn.value = viewYm;
+    mpTxt.textContent = formatMonthFull(viewYm);
+    mpList.querySelectorAll('li').forEach(li => li.setAttribute('aria-selected', li.dataset.k === viewYm ? 'true' : 'false'));
+  }
+
+  function openMonthPicker(){
+    syncMonthPicker();
+    mpList.hidden = false;
+    mpBtn.setAttribute('aria-expanded', 'true');
+    const sel = mpList.querySelector('[aria-selected="true"]');
+    if (sel){
+      mpList.scrollTop = sel.offsetTop - mpList.clientHeight / 2 + sel.offsetHeight / 2;
+      sel.focus({ preventScroll: true });
+    }
+  }
+  function closeMonthPicker(focusBtn){
+    mpList.hidden = true;
+    mpBtn.setAttribute('aria-expanded', 'false');
+    if (focusBtn) mpBtn.focus();
+  }
+  function chooseMonth(k){
+    if (!k) return;
+    viewYm = k;
+    mesIn.value = k;
+    closeMonthPicker(true);
     renderAll();
+  }
+
+  mpBtn.addEventListener('click', () => mpList.hidden ? openMonthPicker() : closeMonthPicker(false));
+  mpBtn.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){ e.preventDefault(); openMonthPicker(); }
+  });
+  mpList.addEventListener('click', (e) => {
+    const li = e.target.closest('li[data-k]');
+    if (li) chooseMonth(li.dataset.k);
+  });
+  mpList.addEventListener('keydown', (e) => {
+    const li = document.activeElement;
+    if (e.key === 'ArrowDown'){ e.preventDefault(); (li && li.nextElementSibling ? li.nextElementSibling : li).focus(); }
+    else if (e.key === 'ArrowUp'){ e.preventDefault(); (li && li.previousElementSibling ? li.previousElementSibling : li).focus(); }
+    else if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); if (li && li.dataset && li.dataset.k) chooseMonth(li.dataset.k); }
+    else if (e.key === 'Escape'){ closeMonthPicker(true); }
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (!mpList.hidden && !e.target.closest('.mp')) closeMonthPicker(false);
   });
 
   // Filter chips
@@ -931,7 +1049,7 @@
 
     // On mobile (< 980px), open Day Modal immediately
     if (window.innerWidth < 980){
-      const timeline = simulateTimeline(state, viewYm);
+      const timeline = simulateTimeline(state, viewYm, viewYm);
       const dayObj = timeline[viewYm].days.find(d => d.dateStr === selectedDateStr);
       if (dayObj){
         const detail = buildDayDetailHtml(dayObj);
@@ -947,6 +1065,12 @@
     const closeBtn = e.target.closest('[data-close]');
     if (closeBtn){
       document.getElementById(closeBtn.dataset.close).classList.remove('open');
+      return;
+    }
+
+    const editOpeningBtn = e.target.closest('[data-edit-opening]');
+    if (editOpeningBtn){
+      openOpeningBalanceModal();
       return;
     }
 
@@ -976,7 +1100,7 @@
       saveState();
       renderAll();
       if (document.getElementById('modalDay').classList.contains('open')){
-        const timeline = simulateTimeline(state, viewYm);
+        const timeline = simulateTimeline(state, viewYm, viewYm);
         const dayObj = timeline[viewYm].days.find(d => d.dateStr === ds);
         if (dayObj) document.getElementById('modalDayBody').innerHTML = buildDayDetailHtml(dayObj).html;
       }
@@ -1567,7 +1691,10 @@ function doPost(e) {
       criado_em: String(cx.criadoEm || new Date().toISOString())
     }));
 
-    const horizonYm = ymAdd(viewYm, 11);
+    const baseRef = state.baseMonth || CURRENT_YM;
+    const horizonBase = ymAdd(baseRef, 11);
+    const horizonView = ymAdd(viewYm, 11);
+    const horizonYm = ymCompare(horizonView, horizonBase) >= 0 ? horizonView : horizonBase;
     const timeline = simulateTimeline(state, horizonYm);
     const fechamentos = Object.keys(timeline).sort().map(ym => {
       const m = timeline[ym];
