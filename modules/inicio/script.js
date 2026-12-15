@@ -919,6 +919,7 @@
   });
 
   window.addEventListener("message", function (ev) {
+    if (window.location.origin !== "null" && ev.origin !== window.location.origin) return;
     if (ev && ev.data && ev.data.type === "cv-refresh") {
       renderGrid();
     }

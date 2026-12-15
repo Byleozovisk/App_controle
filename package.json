@@ -1,0 +1,75 @@
+{
+  "name": "controle-vida",
+  "version": "1.0.0",
+  "description": "Controle Vida — Painel pessoal de Trabalho, Financeiro, Saúde, Metas e Notas (Web, Windows e Android)",
+  "main": "desktop/main.js",
+  "author": "Byleozovisk",
+  "license": "PRIVATE",
+  "private": true,
+  "scripts": {
+    "prepare:www": "node scripts/prepare-www.cjs",
+    "prepare:icons": "node scripts/make-ico.cjs",
+    "desktop:dev": "npm run prepare:www && electron .",
+    "build:win": "npm run prepare:www && npm run prepare:icons && electron-builder --win && node scripts/organize-builds.cjs",
+    "android:sync": "npm run prepare:www && npx cap sync android",
+    "build:apk": "node scripts/build-apk.cjs",
+    "build:all": "npm run build:win && npm run build:apk"
+  },
+  "build": {
+    "appId": "com.controlevida.app",
+    "productName": "Controle Vida",
+    "directories": {
+      "output": "dist/win",
+      "buildResources": "build"
+    },
+    "files": [
+      "desktop/**/*",
+      "www/**/*",
+      "build/icon.ico",
+      "build/icon.png",
+      "package.json",
+      "!node_modules/@capacitor/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "artifactName": "Controle-Vida-Setup-${version}.${ext}",
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Controle Vida",
+      "installerLanguages": ["pt_BR"],
+      "language": "1046"
+    },
+    "portable": {
+      "artifactName": "Controle-Vida-Portavel-${version}.${ext}"
+    }
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/core": "^7.4.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.4.3",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.0.12"
+  },
+  "overrides": {
+    "tar": "^8.1.8",
+    "minimatch": "^11.0.13",
+    "glob": "^15.0.5"
+  }
+}

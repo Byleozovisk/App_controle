@@ -81,6 +81,10 @@
         <button type="button" class="icon-btn" id="bkClose" aria-label="Fechar">✕</button>
       </div>
       <p class="modal-sub">Exporte ou restaure todos os dados salvos neste aparelho (Início, Trabalho, Financeiro, Saúde, Metas e Notas).</p>
+      <label class="bk-opt" for="bkIncludeSecrets" style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);margin:0 0 14px;cursor:pointer">
+        <input type="checkbox" id="bkIncludeSecrets">
+        <span>Incluir chaves de API e tokens de sincronização (somente para backup pessoal)</span>
+      </label>
       <div class="modal-actions">
         <button type="button" class="btn primary" id="bkExport">⬇ Exportar Backup (.json)</button>
         <label class="btn file-btn">

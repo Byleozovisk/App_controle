@@ -34,15 +34,35 @@
     "segue_a_nutri_v2"
   ];
 
-  function collectAllData() {
+  var SECRET_KEYS = [
+    "sheets-sync-cfg-v1",
+    "notas-drive-sync-cfg-v1",
+    "financeiro_sheets_url",
+    "fin_sheets_url",
+    "fin_sheets_token",
+    "saude_gemini_cfg_v1",
+    "saude_gfit_cfg_v1",
+    "saude_ghealth_cfg_v1",
+    "saude_sheets_url",
+    "saude_sheets_token"
+  ];
+
+  function collectAllData(includeSecrets) {
     var data = {};
+    var secretMap = {};
+    SECRET_KEYS.forEach(function (k) { secretMap[k] = true; });
+    var knownMap = {};
+    KNOWN_KEYS.forEach(function (k) { knownMap[k] = true; });
     try {
       for (var i = 0; i < localStorage.length; i++) {
         var k = localStorage.key(i);
-        if (k) data[k] = localStorage.getItem(k);
+        if (!k || !knownMap[k]) continue;
+        if (!includeSecrets && secretMap[k]) continue;
+        data[k] = localStorage.getItem(k);
       }
     } catch (e) {
       KNOWN_KEYS.forEach(function (k) {
+        if (!includeSecrets && secretMap[k]) return;
         try {
           var v = localStorage.getItem(k);
           if (v !== null) data[k] = v;
@@ -52,12 +72,13 @@
     return data;
   }
 
-  function exportJson() {
+  function exportJson(includeSecrets) {
     var payload = {
       app: "Controle Vida",
       version: 1,
+      includesSecrets: !!includeSecrets,
       exportedAt: new Date().toISOString(),
-      storage: collectAllData()
+      storage: collectAllData(!!includeSecrets)
     };
     var blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     var url = URL.createObjectURL(blob);
@@ -77,8 +98,11 @@
     if (!parsed || typeof parsed !== "object" || !parsed.storage || typeof parsed.storage !== "object") {
       throw new Error("Arquivo de backup inválido.");
     }
+    var allowed = {};
+    KNOWN_KEYS.forEach(function (k) { allowed[k] = true; });
     var count = 0;
     Object.keys(parsed.storage).forEach(function (k) {
+      if (!allowed[k]) return;
       var val = parsed.storage[k];
       if (typeof val === "string") {
         localStorage.setItem(k, val);

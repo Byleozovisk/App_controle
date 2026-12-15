@@ -250,8 +250,10 @@
 
   document.getElementById("bkExport").addEventListener("click", function () {
     try {
-      var n = window.CVBackup.exportJson();
-      showBkMsg("ok", "Backup exportado com sucesso (" + n + " registros salvos).");
+      var incEl = document.getElementById("bkIncludeSecrets");
+      var incSecrets = !!(incEl && incEl.checked);
+      var n = window.CVBackup.exportJson(incSecrets);
+      showBkMsg("ok", "Backup exportado com sucesso (" + n + " registros" + (incSecrets ? ", incluindo chaves/tokens" : ", sem chaves/tokens privados") + ").");
     } catch (e) {
       showBkMsg("err", "Erro ao exportar backup: " + e.message);
     }
@@ -299,6 +301,7 @@
   });
 
   window.addEventListener("message", function (ev) {
+    if (window.location.origin !== "null" && ev.origin !== window.location.origin) return;
     if (!ev || !ev.data || ev.data.type !== "cv-nav") return;
     var target = String(ev.data.tab || "");
     if (MODULES.some(function (m) { return m.id === target; })) {
@@ -320,7 +323,8 @@
   selectTab(activeId);
   refreshThemeUI();
 
-  if ("serviceWorker" in navigator && (window.location.protocol === "https:" || window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")) {
+  var isNativeShell = (navigator.userAgent && navigator.userAgent.indexOf("Electron") !== -1) || !!window.Capacitor;
+  if (!isNativeShell && "serviceWorker" in navigator && (window.location.protocol === "https:" || window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")) {
     var hadController = !!navigator.serviceWorker.controller;
     var swReloading = false;
     navigator.serviceWorker.addEventListener("controllerchange", function () {

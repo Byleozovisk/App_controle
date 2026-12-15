@@ -757,7 +757,7 @@
   function resolveDriveImgUrl(filename) {
     var clean = String(filename || "").trim();
     var id = driveImages[clean] || driveImages[clean.toLowerCase()];
-    if (!id) return "";
+    if (!id || !/^[a-zA-Z0-9_-]{8,120}$/.test(String(id))) return "";
     return "https://drive.google.com/thumbnail?id=" + encodeURIComponent(id) + "&sz=w1200";
   }
 
