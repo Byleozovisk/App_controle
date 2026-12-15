@@ -49,6 +49,10 @@
           <span class="tool-ico" id="themeIco" aria-hidden="true">🌓</span>
           <span class="tool-lbl" id="themeLbl">Tema: Auto</span>
         </button>
+        <button type="button" class="tool-btn" id="btnUpdate" title="Verificar atualizações do aplicativo">
+          <span class="tool-ico" aria-hidden="true">🔄</span>
+          <span class="tool-lbl">Atualizar App</span>
+        </button>
         <button type="button" class="tool-btn" id="btnBackup" title="Exportar ou importar backup em JSON">
           <span class="tool-ico" aria-hidden="true">💾</span>
           <span class="tool-lbl">Backup JSON</span>
@@ -64,6 +68,7 @@
         </div>
         <div class="mobile-acts">
           <button type="button" class="icon-btn" id="btnThemeMob" aria-label="Alternar tema" title="Alternar tema">🌓</button>
+          <button type="button" class="icon-btn" id="btnUpdateMob" aria-label="Atualizar app" title="Atualizar app">🔄</button>
           <button type="button" class="icon-btn" id="btnBackupMob" aria-label="Backup JSON" title="Backup JSON">💾</button>
         </div>
       </header>
@@ -93,6 +98,22 @@
         </label>
       </div>
       <div class="modal-msg" id="bkMsg" hidden></div>
+    </div>
+  </div>
+
+  <div class="modal-ov" id="mdUpdate" hidden role="dialog" aria-modal="true" aria-labelledby="mdUpdateT">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h2 id="mdUpdateT">Atualizar Controle Vida</h2>
+        <button type="button" class="icon-btn" id="upClose" aria-label="Fechar">✕</button>
+      </div>
+      <p class="modal-sub" id="upInfo">Versão instalada: v1.0.1</p>
+      <div class="modal-msg" id="upMsg">Verificando atualizações...</div>
+      <div class="modal-actions" style="margin-top:14px">
+        <button type="button" class="btn" id="upCheck">↻ Verificar agora</button>
+        <button type="button" class="btn primary" id="upApply">⚡ Atualizar / Recarregar</button>
+        <a class="btn" id="upDownload" href="https://github.com/Byleozovisk/App_controle/releases" target="_blank" rel="noopener noreferrer" hidden style="text-decoration:none">⬇ Baixar instalador</a>
+      </div>
     </div>
   </div>
 

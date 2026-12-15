@@ -3,6 +3,8 @@
 
   var TAB_KEY = "controle-vida-tab";
   var SIDEBAR_KEY = "controle-vida-sidebar-collapsed";
+  var APP_VERSION = "1.0.1";
+  var REPO_SLUG = "Byleozovisk/App_controle";
 
   var MODULES = [
     {
@@ -278,11 +280,147 @@
     ev.target.value = "";
   });
 
-  /* Atalhos Alt+1..4 e Esc */
+  /* Modal Atualização */
+  var mdUpdate = document.getElementById("mdUpdate");
+  var upInfo = document.getElementById("upInfo");
+  var upMsg = document.getElementById("upMsg");
+  var upCheckBtn = document.getElementById("upCheck");
+  var upApplyBtn = document.getElementById("upApply");
+  var upDownloadLink = document.getElementById("upDownload");
+
+  function detectRuntimeEnv() {
+    if (navigator.userAgent && navigator.userAgent.indexOf("Electron") !== -1) return "Windows Desktop (.exe)";
+    if (window.Capacitor) return "Android App (.apk)";
+    return "Web / PWA";
+  }
+
+  function showUpMsg(kind, text) {
+    upMsg.className = "modal-msg" + (kind ? (" " + kind) : "");
+    upMsg.textContent = text;
+    upMsg.hidden = false;
+  }
+
+  function compareSemver(a, b) {
+    var pa = String(a || "0").replace(/^v/i, "").split(".").map(Number);
+    var pb = String(b || "0").replace(/^v/i, "").split(".").map(Number);
+    for (var i = 0; i < 3; i++) {
+      var na = pa[i] || 0;
+      var nb = pb[i] || 0;
+      if (na !== nb) return na > nb ? 1 : -1;
+    }
+    return 0;
+  }
+
+  async function checkForUpdates() {
+    var runtime = detectRuntimeEnv();
+    var isWin = runtime.indexOf("Windows") !== -1;
+    var isAndroid = runtime.indexOf("Android") !== -1;
+    upInfo.textContent = "Versão instalada: v" + APP_VERSION + " • " + runtime;
+    upDownloadLink.hidden = true;
+    upCheckBtn.disabled = true;
+    showUpMsg("", "Verificando atualizações...");
+
+    try {
+      if (!isWin && !isAndroid && "serviceWorker" in navigator) {
+        var reg = await navigator.serviceWorker.getRegistration();
+        if (reg) {
+          await reg.update().catch(function () {});
+          if (reg.waiting) {
+            showUpMsg("ok", "Nova versão web pronta! Clique em \"Atualizar / Recarregar\" para aplicar agora.");
+            upCheckBtn.disabled = false;
+            return;
+          }
+        }
+      }
+
+      var relRes = await fetch("https://api.github.com/repos/" + REPO_SLUG + "/releases/latest", {
+        headers: { Accept: "application/vnd.github+json" }
+      });
+      if (relRes.ok) {
+        var rel = await relRes.json();
+        var latestTag = String(rel.tag_name || "").replace(/^v/i, "");
+        if (latestTag && compareSemver(latestTag, APP_VERSION) > 0) {
+          var assets = Array.isArray(rel.assets) ? rel.assets : [];
+          var matched = assets.find(function (a) {
+            var n = String(a.name || "").toLowerCase();
+            return isAndroid ? n.endsWith(".apk") : isWin ? n.endsWith(".exe") : false;
+          });
+          upDownloadLink.href = (matched && matched.browser_download_url) || rel.html_url || ("https://github.com/" + REPO_SLUG + "/releases");
+          upDownloadLink.textContent = isAndroid ? "⬇ Baixar APK v" + latestTag : isWin ? "⬇ Baixar Setup v" + latestTag : "⬇ Ver Release v" + latestTag;
+          upDownloadLink.hidden = false;
+          showUpMsg("ok", "Nova versão disponível: v" + latestTag + " (você está na v" + APP_VERSION + ").");
+          return;
+        }
+        showUpMsg("ok", "Você já está na versão mais recente (v" + APP_VERSION + ").");
+        return;
+      }
+
+      // Fallback: verifica último commit publicado na main quando não há Release criada
+      var cmRes = await fetch("https://api.github.com/repos/" + REPO_SLUG + "/commits/main", {
+        headers: { Accept: "application/vnd.github+json" }
+      });
+      if (cmRes.ok) {
+        var cm = await cmRes.json();
+        var sha = String(cm.sha || "").slice(0, 7);
+        var dt = cm.commit && cm.commit.author && cm.commit.author.date
+          ? new Date(cm.commit.author.date).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })
+          : "";
+        var msg = (cm.commit && cm.commit.message || "").split("\n")[0].slice(0, 70);
+        if (isWin || isAndroid) {
+          upDownloadLink.href = "https://github.com/" + REPO_SLUG;
+          upDownloadLink.textContent = "🌐 Abrir repositório";
+          upDownloadLink.hidden = false;
+        }
+        showUpMsg("ok", "Versão v" + APP_VERSION + " • Último commit na main: " + sha + (dt ? (" (" + dt + ")") : "") + (msg ? " — " + msg : ""));
+      } else {
+        showUpMsg("ok", "Versão v" + APP_VERSION + " ativa. Use \"Atualizar / Recarregar\" para atualizar os dados e a interface.");
+      }
+    } catch (err) {
+      showUpMsg("err", "Sem conexão para verificar atualizações agora. Seus dados continuam funcionando offline.");
+    } finally {
+      upCheckBtn.disabled = false;
+    }
+  }
+
+  async function applyAppUpdate() {
+    upApplyBtn.disabled = true;
+    showUpMsg("", "Atualizando cache e recarregando o app...");
+    try {
+      if ("caches" in window) {
+        var keys = await caches.keys();
+        await Promise.all(keys.map(function (k) { return caches.delete(k); }));
+      }
+      if ("serviceWorker" in navigator) {
+        var regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map(function (r) { return r.update().catch(function () {}); }));
+      }
+    } catch (e) {}
+    window.location.reload();
+  }
+
+  function openUpdateModal() {
+    mdUpdate.hidden = false;
+    checkForUpdates();
+  }
+
+  function closeUpdateModal() {
+    mdUpdate.hidden = true;
+  }
+
+  document.getElementById("btnUpdate").addEventListener("click", openUpdateModal);
+  document.getElementById("btnUpdateMob").addEventListener("click", openUpdateModal);
+  document.getElementById("upClose").addEventListener("click", closeUpdateModal);
+  document.getElementById("upCheck").addEventListener("click", checkForUpdates);
+  document.getElementById("upApply").addEventListener("click", applyAppUpdate);
+  mdUpdate.addEventListener("click", function (ev) {
+    if (ev.target === mdUpdate) closeUpdateModal();
+  });
+
+  /* Atalhos Alt+1..6 e Esc */
   document.addEventListener("keydown", function (ev) {
-    if (ev.key === "Escape" && !mdBackup.hidden) {
-      closeBackup();
-      return;
+    if (ev.key === "Escape") {
+      if (!mdBackup.hidden) { closeBackup(); return; }
+      if (!mdUpdate.hidden) { closeUpdateModal(); return; }
     }
     if (ev.altKey && !ev.ctrlKey && !ev.metaKey) {
       var idx = Number(ev.key) - 1;

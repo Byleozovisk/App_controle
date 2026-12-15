@@ -610,16 +610,17 @@ table.day-table tbody td{
   display:flex;
   align-items:center;
   justify-content:space-between;
+  flex-wrap:wrap;
   gap:8px;
   padding:9px 11px;
   border-radius:8px;
   background:var(--surface-2);
   border:1px solid var(--line);
 }
-.insp-info{min-width:0;flex:1}
+.insp-info{min-width:140px;flex:1}
 .insp-name{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .insp-meta{font-size:11px;color:var(--muted);margin-top:2px}
-.insp-acts{display:flex;align-items:center;gap:6px;flex:none}
+.insp-acts{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px;flex:none}
 
 /* ===== BUTTONS & INPUTS ===== */
 .btn{

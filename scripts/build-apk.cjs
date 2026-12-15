@@ -56,9 +56,14 @@ const builtApk = path.join(androidDir, "app", "build", "outputs", "apk", "debug"
 if (!fs.existsSync(builtApk)) {
   throw new Error("APK não encontrado em: " + builtApk);
 }
+const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+const appVer = pkg.version || "1.0.0";
 const outDir = path.join(root, "builds", "Android");
 fs.mkdirSync(outDir, { recursive: true });
-const finalApk = path.join(outDir, "Controle-Vida-1.0.0.apk");
+for (const old of fs.readdirSync(outDir)) {
+  if (old.toLowerCase().endsWith(".apk")) fs.rmSync(path.join(outDir, old), { force: true });
+}
+const finalApk = path.join(outDir, "Controle-Vida-" + appVer + ".apk");
 fs.copyFileSync(builtApk, finalApk);
 const sizeMb = (fs.statSync(finalApk).size / (1024 * 1024)).toFixed(2);
 console.log("[build-apk] APK pronto em:", finalApk, "(" + sizeMb + " MB)");

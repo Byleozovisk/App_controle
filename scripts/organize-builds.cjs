@@ -10,6 +10,9 @@ const outWin = path.join(root, "builds", "Windows");
 fs.mkdirSync(outWin, { recursive: true });
 
 if (fs.existsSync(srcWin)) {
+  for (const old of fs.readdirSync(outWin)) {
+    if (old.toLowerCase().endsWith(".exe")) fs.rmSync(path.join(outWin, old), { force: true });
+  }
   const exes = fs.readdirSync(srcWin).filter((f) => f.toLowerCase().endsWith(".exe"));
   for (const exe of exes) {
     const src = path.join(srcWin, exe);

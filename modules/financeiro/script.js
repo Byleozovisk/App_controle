@@ -394,7 +394,7 @@
       itemsHtml = `<div class="insp-list">` + dayObj.items.map(it => {
         const valCls = it.signed >= 0 ? 'c-green' : 'c-red';
         const actionBtn = it.isDailyAuto
-          ? `<button class="btn btn-sm" data-toggle-daily="${dayObj.dateStr}">Pausar hoje</button>`
+          ? `<button class="btn btn-edit btn-sm" data-edit-daily-budget="1">Editar</button><button class="btn btn-sm" data-toggle-daily="${dayObj.dateStr}">Pausar hoje</button><button class="btn btn-red btn-sm" data-del-daily-budget="1">Excluir</button>`
           : `<button class="btn btn-edit btn-sm" data-edit-rule="${it.ruleId}" data-occ-date="${dayObj.dateStr}">Editar</button><button class="btn btn-red btn-sm" data-del-rule="${it.ruleId}" data-occ-date="${dayObj.dateStr}">Excluir</button>`;
         return `
           <div class="insp-item">
@@ -579,15 +579,30 @@
 
   function renderRecRulesCard(){
     const recRules = state.rules.filter(r => r.freq !== 'once');
-    document.getElementById('countRecRules').textContent = `${recRules.length} regra(s)`;
+    const hasDailyBudget = state.dailyBudget > 0 && state.dailyMode !== 'off';
+    const totalCount = recRules.length + (hasDailyBudget ? 1 : 0);
+    document.getElementById('countRecRules').textContent = `${totalCount} regra(s)`;
     const listEl = document.getElementById('recRulesList');
 
-    if (!recRules.length){
+    if (!totalCount){
       listEl.innerHTML = `<p style="font-size:13px;color:var(--muted);margin:0">Nenhum lançamento fixo ou parcelado cadastrado.</p>`;
       return;
     }
 
-    listEl.innerHTML = recRules.map(r => {
+    const dailyRow = hasDailyBudget ? `
+      <div class="insp-item">
+        <div class="insp-info">
+          <div class="insp-name"><span class="dot dot-diario" style="margin-right:5px"></span>Orçamento diário previsto</div>
+          <div class="insp-meta">${state.dailyMode === 'all_month' ? 'Todos os dias do mês' : 'Diário (a partir de hoje)'} &bull; <strong class="c-red">${formatBRL(state.dailyBudget)}/dia</strong></div>
+        </div>
+        <div class="insp-acts">
+          <button class="btn btn-edit btn-sm" data-edit-daily-budget="1">Editar</button>
+          <button class="btn btn-red btn-sm" data-del-daily-budget="1">Excluir</button>
+        </div>
+      </div>
+    ` : '';
+
+    listEl.innerHTML = dailyRow + recRules.map(r => {
       const freqLbl = r.freq === 'monthly' ? 'Mensal fixo' : `Parcelado em ${r.installments}x`;
       const valCls = r.pilar === 'entrada' ? 'c-green' : 'c-red';
       return `
@@ -603,6 +618,58 @@
         </div>
       `;
     }).join('');
+  }
+
+  function openDailyBudgetModal(){
+    document.getElementById('modalDay').classList.remove('open');
+    document.getElementById('modalCxTitle').textContent = 'Editar Orçamento Diário';
+    const curMode = state.dailyMode || 'from_today';
+    document.getElementById('modalCxBody').innerHTML = `
+      <div class="fg">
+        <label for="dbVal">Valor diário previsto (R$)</label>
+        <input type="text" id="dbVal" inputmode="numeric" placeholder="R$ 0,00">
+      </div>
+      <div class="fg">
+        <label for="dbMode">Aplicação</label>
+        <select id="dbMode">
+          <option value="from_today" ${curMode === 'from_today' ? 'selected' : ''}>A partir de hoje (dias futuros)</option>
+          <option value="all_month" ${curMode === 'all_month' ? 'selected' : ''}>Todos os dias do mês</option>
+          <option value="off" ${curMode === 'off' ? 'selected' : ''}>Desativado</option>
+        </select>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:14px">
+        <button type="button" class="btn btn-red" id="btnDelDailyModal">Excluir Diário</button>
+        <button type="button" class="btn btn-brand" style="flex:1" id="btnSaveDailyModal">Salvar Alterações</button>
+      </div>
+    `;
+    const valEl = document.getElementById('dbVal');
+    attachCurrencyMask(valEl, Number(state.dailyBudget) || 0);
+    document.getElementById('modalCaixinha').classList.add('open');
+
+    document.getElementById('btnSaveDailyModal').onclick = () => {
+      const amt = parseBRLInput(valEl.value);
+      const mode = document.getElementById('dbMode').value;
+      if (amt <= 0 || mode === 'off'){
+        state.dailyBudget = 0;
+        state.dailyMode = 'off';
+        state.skippedDailyDates = [];
+      } else {
+        state.dailyBudget = amt;
+        state.dailyMode = mode;
+      }
+      saveState();
+      document.getElementById('modalCaixinha').classList.remove('open');
+      renderAll();
+    };
+
+    document.getElementById('btnDelDailyModal').onclick = () => {
+      state.dailyBudget = 0;
+      state.dailyMode = 'off';
+      state.skippedDailyDates = [];
+      saveState();
+      document.getElementById('modalCaixinha').classList.remove('open');
+      renderAll();
+    };
   }
 
   // ===== LAUNCH & IMPACT SIMULATOR MODAL =====
@@ -880,6 +947,23 @@
     const closeBtn = e.target.closest('[data-close]');
     if (closeBtn){
       document.getElementById(closeBtn.dataset.close).classList.remove('open');
+      return;
+    }
+
+    const editDailyBtn = e.target.closest('[data-edit-daily-budget]');
+    if (editDailyBtn){
+      openDailyBudgetModal();
+      return;
+    }
+
+    const delDailyBtn = e.target.closest('[data-del-daily-budget]');
+    if (delDailyBtn){
+      state.dailyBudget = 0;
+      state.dailyMode = 'off';
+      state.skippedDailyDates = [];
+      saveState();
+      document.getElementById('modalDay').classList.remove('open');
+      renderAll();
       return;
     }
 
