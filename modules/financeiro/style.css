@@ -970,7 +970,7 @@ table.m-table tbody tr:hover{background:var(--surface-2)}
 }
 .of-badge-blue{
   background:var(--blue-soft);
-  color:var(--blue);
+  color:#1d4ed8;
   border-color:transparent;
 }
 .of-badge-amber{
@@ -990,10 +990,12 @@ table.m-table tbody tr:hover{background:var(--surface-2)}
 }
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]) .of-badge-green{color:var(--green)}
+  :root:not([data-theme="light"]) .of-badge-blue{color:var(--blue)}
   :root:not([data-theme="light"]) .of-badge-amber{color:var(--amber)}
   :root:not([data-theme="light"]) .of-badge-red{color:var(--red)}
 }
 :root[data-theme="dark"] .of-badge-green{color:var(--green)}
+:root[data-theme="dark"] .of-badge-blue{color:var(--blue)}
 :root[data-theme="dark"] .of-badge-amber{color:var(--amber)}
 :root[data-theme="dark"] .of-badge-red{color:var(--red)}
 .of-badge-muted{
@@ -1376,15 +1378,138 @@ table.m-table tbody tr:hover{background:var(--surface-2)}
   resize:vertical;
 }
 
+.of-ignore-credit-lbl{
+  display:flex;
+  align-items:flex-start;
+  gap:8px;
+  padding:8px 10px;
+  border-radius:10px;
+  background:var(--surface-2);
+  border:1px solid var(--line);
+  font-size:12px;
+  line-height:1.4;
+}
+.of-ignore-credit-lbl input[type="checkbox"]{
+  margin-top:2px;
+}
+
+.of-notice-info{
+  padding:10px 12px;
+  border-radius:12px;
+  background:var(--blue-soft);
+  border:1px solid rgba(10,90,214,.25);
+  color:#1e3a8a;
+  font-size:12.5px;
+  font-weight:600;
+  line-height:1.45;
+  margin-bottom:10px;
+}
+.of-notice-info.is-warn{
+  background:var(--amber-soft);
+  border-color:rgba(232,163,23,.4);
+  color:#92400e;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) .of-notice-info{color:var(--ink);border-color:rgba(96,165,250,.35)}
+  :root:not([data-theme="light"]) .of-notice-info.is-warn{color:var(--amber);border-color:rgba(251,191,36,.4)}
+}
+:root[data-theme="dark"] .of-notice-info{color:var(--ink);border-color:rgba(96,165,250,.35)}
+:root[data-theme="dark"] .of-notice-info.is-warn{color:var(--amber);border-color:rgba(251,191,36,.4)}
+
+.of-preview-tabs{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:6px;
+  padding:4px;
+  border-radius:12px;
+  background:var(--surface-2);
+  border:1px solid var(--line);
+  margin-bottom:10px;
+}
+.of-ptab{
+  appearance:none;
+  border:1px solid transparent;
+  background:transparent;
+  color:var(--muted);
+  border-radius:9px;
+  padding:8px 8px;
+  font-size:12px;
+  font-weight:700;
+  font-family:inherit;
+  cursor:pointer;
+  text-align:center;
+  transition:background .16s ease,color .16s ease,border-color .16s ease;
+  min-width:0;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.of-ptab:hover{
+  color:var(--ink);
+}
+.of-ptab.active{
+  background:var(--surface);
+  color:var(--ink);
+  border-color:var(--line);
+  box-shadow:0 1px 4px rgba(0,0,0,.07);
+}
+
+.of-inv-row,
+.of-loan-row{
+  display:grid;
+  grid-template-columns:22px minmax(0,1fr) auto;
+  align-items:center;
+  gap:8px 10px;
+  padding:10px 11px;
+  border-radius:12px;
+  background:var(--surface-2);
+  border:1px solid var(--line);
+  min-width:0;
+}
+.of-loan-row{
+  grid-template-columns:22px minmax(0,1fr) auto auto;
+}
+.of-inv-row.is-muted,
+.of-loan-row.is-muted{
+  opacity:.72;
+}
+.of-loan-mode-sel{
+  padding:5px 8px;
+  font-size:12px;
+  font-weight:600;
+  border-radius:8px;
+  border:1px solid var(--line);
+  background:var(--surface);
+  color:var(--ink);
+  max-width:170px;
+}
+
+.of-loan-prog{
+  height:7px;
+  width:100%;
+  border-radius:999px;
+  background:var(--track);
+  overflow:hidden;
+  margin:7px 0 5px;
+}
+.of-loan-prog-fill{
+  height:100%;
+  border-radius:999px;
+  background:linear-gradient(90deg,var(--brand),var(--green));
+  transition:width .25s ease;
+}
+
 @media (max-width:720px){
   .modal.of-modal{
     max-width:100%;
   }
   .of-pilar-sel,
+  .of-loan-mode-sel,
   .of-textarea,
   .of-modal input[type="text"],
   .of-modal input[type="url"],
   .of-modal input[type="password"],
+  .of-modal input[type="date"],
   .of-modal select,
   .of-modal textarea{
     font-size:16px;
@@ -1413,11 +1538,20 @@ table.m-table tbody tr:hover{background:var(--surface-2)}
   .of-preview-summary{
     grid-template-columns:1fr;
   }
-  .of-tx-row{
+  .of-preview-tabs{
+    grid-template-columns:1fr;
+  }
+  .of-ptab{
+    white-space:normal;
+  }
+  .of-tx-row,
+  .of-inv-row,
+  .of-loan-row{
     grid-template-columns:22px minmax(0,1fr);
     gap:6px 8px;
   }
-  .of-pilar-sel{
+  .of-pilar-sel,
+  .of-loan-mode-sel{
     grid-column:2;
     max-width:100%;
     width:100%;

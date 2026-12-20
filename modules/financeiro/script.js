@@ -370,11 +370,12 @@
       } else {
         lancHtml = visibleItems.map(it => {
           const valCls = it.signed >= 0 ? 'c-green' : (it.pilar === 'economia' ? 'c-amber' : (it.pilar === 'diario' ? 'c-purple' : 'c-red'));
+          const safePilar = ['entrada', 'saida', 'economia', 'diario'].includes(it.pilar) ? it.pilar : 'saida';
           return `
             <div class="lanc-item">
-              <span class="dot dot-${it.pilar}"></span>
+              <span class="dot dot-${escapeHtml(safePilar)}"></span>
               <span class="lanc-title">${escapeHtml(it.desc)}</span>
-              <span class="lanc-tag">${it.badge}</span>
+              <span class="lanc-tag">${escapeHtml(it.badge)}</span>
               <span class="lanc-val ${valCls}">${it.signed >= 0 ? '+' : '-'}${formatBRL(it.amount)}</span>
             </div>
           `;
@@ -416,14 +417,17 @@
     } else {
       itemsHtml = `<div class="insp-list">` + dayObj.items.map(it => {
         const valCls = it.signed >= 0 ? 'c-green' : 'c-red';
+        const safePilar = ['entrada', 'saida', 'economia', 'diario'].includes(it.pilar) ? it.pilar : 'saida';
+        const safeDate = escapeHtml(dayObj.dateStr);
+        const safeRuleId = escapeHtml(it.ruleId);
         const actionBtn = it.isDailyAuto
-          ? `<button class="btn btn-edit btn-sm" data-edit-daily-budget="1">Editar</button><button class="btn btn-sm" data-toggle-daily="${dayObj.dateStr}">Pausar hoje</button><button class="btn btn-red btn-sm" data-del-daily-budget="1">Excluir</button>`
-          : `<button class="btn btn-edit btn-sm" data-edit-rule="${it.ruleId}" data-occ-date="${dayObj.dateStr}">Editar</button><button class="btn btn-red btn-sm" data-del-rule="${it.ruleId}" data-occ-date="${dayObj.dateStr}">Excluir</button>`;
+          ? `<button class="btn btn-edit btn-sm" data-edit-daily-budget="1">Editar</button><button class="btn btn-sm" data-toggle-daily="${safeDate}">Pausar hoje</button><button class="btn btn-red btn-sm" data-del-daily-budget="1">Excluir</button>`
+          : `<button class="btn btn-edit btn-sm" data-edit-rule="${safeRuleId}" data-occ-date="${safeDate}">Editar</button><button class="btn btn-red btn-sm" data-del-rule="${safeRuleId}" data-occ-date="${safeDate}">Excluir</button>`;
         return `
           <div class="insp-item">
             <div class="insp-info">
-              <div class="insp-name"><span class="dot dot-${it.pilar}" style="margin-right:5px"></span>${escapeHtml(it.desc)}</div>
-              <div class="insp-meta">${it.badge} &bull; <strong class="${valCls}">${formatSignedBRL(it.signed)}</strong></div>
+              <div class="insp-name"><span class="dot dot-${escapeHtml(safePilar)}" style="margin-right:5px"></span>${escapeHtml(it.desc)}</div>
+              <div class="insp-meta">${escapeHtml(it.badge)} &bull; <strong class="${valCls}">${formatSignedBRL(it.signed)}</strong></div>
             </div>
             <div class="insp-acts">${actionBtn}</div>
           </div>
@@ -432,7 +436,7 @@
     }
 
     const restoreDailyBtn = (!hasAutoDaily && isSkippedDaily && state.dailyBudget > 0 && state.dailyMode !== 'off')
-      ? `<button class="btn btn-sm btn-full" style="margin-top:8px" data-toggle-daily="${dayObj.dateStr}">Reativar orçamento diário (${formatBRL(state.dailyBudget)})</button>`
+      ? `<button class="btn btn-sm btn-full" style="margin-top:8px" data-toggle-daily="${escapeHtml(dayObj.dateStr)}">Reativar orçamento diário (${formatBRL(state.dailyBudget)})</button>`
       : '';
 
     return {
@@ -465,7 +469,7 @@
         <strong class="c-amber">${formatBRL(totalSaved)}</strong>
       </h2>
       ${state.caixinhas.length ? state.caixinhas.map(c => {
-        const pct = c.goal > 0 ? Math.min(100, Math.round((c.balance / c.goal) * 100)) : 0;
+        const pct = c.goal > 0 ? (Math.max(0, Math.min(100, Math.round((c.balance / c.goal) * 100))) || 0) : 0;
         return `
           <div style="margin-bottom:10px">
             <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600">
@@ -587,21 +591,26 @@
     }
 
     grid.innerHTML = state.caixinhas.map(cx => {
-      const pct = cx.goal > 0 ? Math.min(100, Math.round((cx.balance / cx.goal) * 100)) : 0;
+      const pct = cx.goal > 0 ? (Math.max(0, Math.min(100, Math.round((cx.balance / cx.goal) * 100))) || 0) : 0;
+      const isOfInv = String(cx.id || '').startsWith('cx_of_inv_');
+      const safeCxId = escapeHtml(cx.id);
       return `
         <div class="cx-card">
           <div>
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
-              <strong style="font-size:16px">${escapeHtml(cx.name)}</strong>
-              <button class="btn btn-red btn-sm" data-del-cx="${cx.id}">Excluir</button>
+              <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0">
+                <strong style="font-size:16px">${escapeHtml(cx.name)}</strong>
+                ${isOfInv ? '<span class="of-badge of-badge-blue">Open Finance</span>' : ''}
+              </div>
+              <button class="btn btn-red btn-sm" data-del-cx="${safeCxId}">Excluir</button>
             </div>
             <div style="font-size:22px;font-weight:700;margin-top:8px" class="c-amber">${formatBRL(cx.balance)}</div>
             <div style="font-size:12px;color:var(--muted)">Meta: ${cx.goal > 0 ? formatBRL(cx.goal) + ' (' + pct + '%)' : 'Livre'}</div>
             ${cx.goal > 0 ? `<div class="prog-track"><div class="prog-fill" style="width:${pct}%"></div></div>` : ''}
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-            <button class="btn btn-green btn-sm" data-cx-move="${cx.id}" data-cx-type="aporte">+ Aportar</button>
-            <button class="btn btn-sm" data-cx-move="${cx.id}" data-cx-type="resgate">- Resgatar</button>
+            <button class="btn btn-green btn-sm" data-cx-move="${safeCxId}" data-cx-type="aporte">+ Aportar</button>
+            <button class="btn btn-sm" data-cx-move="${safeCxId}" data-cx-type="resgate">- Resgatar</button>
           </div>
         </div>
       `;
@@ -634,17 +643,21 @@
     ` : '';
 
     listEl.innerHTML = dailyRow + recRules.map(r => {
-      const freqLbl = r.freq === 'monthly' ? 'Mensal fixo' : `Parcelado em ${r.installments}x`;
+      const safeInst = Math.max(1, parseInt(r.installments, 10) || 1);
+      const freqLbl = r.freq === 'monthly' ? 'Mensal fixo' : `Parcelado em ${safeInst}x`;
       const valCls = r.pilar === 'entrada' ? 'c-green' : 'c-red';
+      const safePilar = ['entrada', 'saida', 'economia', 'diario'].includes(r.pilar) ? r.pilar : 'saida';
+      const safeId = escapeHtml(r.id);
+      const safeStart = escapeHtml(String(r.startDate || '').split('-').reverse().join('/'));
       return `
         <div class="insp-item">
           <div class="insp-info">
-            <div class="insp-name"><span class="dot dot-${r.pilar}" style="margin-right:5px"></span>${escapeHtml(r.desc)}</div>
-            <div class="insp-meta">${freqLbl} &bull; Início: ${r.startDate.split('-').reverse().join('/')} &bull; <strong class="${valCls}">${formatBRL(r.amount)}</strong></div>
+            <div class="insp-name"><span class="dot dot-${escapeHtml(safePilar)}" style="margin-right:5px"></span>${escapeHtml(r.desc)}</div>
+            <div class="insp-meta">${escapeHtml(freqLbl)} &bull; Início: ${safeStart} &bull; <strong class="${valCls}">${formatBRL(r.amount)}</strong></div>
           </div>
           <div class="insp-acts">
-            <button class="btn btn-edit btn-sm" data-edit-rule-full="${r.id}">Editar</button>
-            <button class="btn btn-red btn-sm" data-del-rule-full="${r.id}">Remover Série</button>
+            <button class="btn btn-edit btn-sm" data-edit-rule-full="${safeId}">Editar</button>
+            <button class="btn btn-red btn-sm" data-del-rule-full="${safeId}">Remover Série</button>
           </div>
         </div>
       `;
@@ -767,7 +780,7 @@
   function populateCaixinhaSelect(selectedId){
     const cxSel = document.getElementById('fCaixinhaId');
     cxSel.innerHTML = `<option value="">Nenhuma (apenas previsão)</option>` +
-      state.caixinhas.map(c => `<option value="${c.id}">${escapeHtml(c.name)} (${formatBRL(c.balance)})</option>`).join('');
+      state.caixinhas.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)} (${formatBRL(c.balance)})</option>`).join('');
     cxSel.value = selectedId || '';
   }
 
@@ -972,13 +985,16 @@
 
   function syncMonthPicker(){
     const curIdx = ymToIndex(CURRENT_YM);
+    const minBound = curIdx - 60;
+    const maxBound = curIdx + 60;
     let ini = curIdx - 12;
     let fim = curIdx + 18;
     const consider = (ym) => {
       if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return;
       const idx = ymToIndex(ym);
-      if (idx < ini) ini = idx;
-      if (idx > fim) fim = idx;
+      const clamped = Math.max(minBound, Math.min(maxBound, idx));
+      if (clamped < ini) ini = clamped;
+      if (clamped > fim) fim = clamped;
     };
     consider(viewYm);
     consider(state.baseMonth);
@@ -1555,8 +1571,8 @@ function doPost(e) {
   try {
     lock.waitLock(15000);
     const raw = (e && e.postData && e.postData.contents) || "{}";
-    if (raw.length > 500000) {
-      return jsonOut({ status: "error", message: "Payload excede o limite permitido." });
+    if (raw.length > 2500000) {
+      return jsonOut({ status: "error", message: "Payload excede o limite permitido (2,5 MB)." });
     }
     const body = JSON.parse(raw);
     if (!isAuthorized(body.token)) {
@@ -1667,7 +1683,7 @@ function doPost(e) {
       const tipo = ['entrada', 'saida', 'economia', 'diario'].includes(r.pilar) ? r.pilar : 'saida';
       const rec = freqToRecorrencia(r.freq);
       const parcelaTotal = rec === 'parcelado' ? Math.max(1, parseInt(r.installments, 10) || 1) : 1;
-      const parcelaAtual = rec === 'parcelado' ? Math.max(1, parseInt(r.parcelaAtual, 10) || 1) : 1;
+      const parcelaAtual = rec === 'parcelado' ? Math.min(parcelaTotal, Math.max(1, parseInt(r.parcelaAtual, 10) || 1)) : 1;
       const status = ['efetivado', 'previsto', 'simulacao'].includes(r.status)
         ? r.status
         : (dataIso <= TODAY_STR ? 'efetivado' : 'previsto');
@@ -1720,6 +1736,10 @@ function doPost(e) {
     return { lancamentos, economias, fechamentos };
   }
 
+  function sanitizeSafeId(raw){
+    return String(raw == null ? '' : raw).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+  }
+
   function applyRemotePayload(json){
     if (!json || typeof json !== 'object') return;
 
@@ -1731,18 +1751,21 @@ function doPost(e) {
           const pilar = ['entrada', 'saida', 'economia', 'diario'].includes(tipoRaw) ? tipoRaw : 'saida';
           const freq = recorrenciaToFreq(row.recorrencia);
           const parcelaTotal = Math.max(1, parseInt(row.parcela_total, 10) || 1);
-          const parcelaAtual = Math.max(1, parseInt(row.parcela_atual, 10) || 1);
+          const installments = freq === 'installments' ? Math.max(2, parcelaTotal) : 1;
+          const parcelaAtual = freq === 'installments'
+            ? Math.min(installments, Math.max(1, parseInt(row.parcela_atual, 10) || 1))
+            : 1;
           return {
-            id: String(row.id || uid()),
+            id: sanitizeSafeId(row.id) || uid(),
             pilar,
             desc: String(row.descricao || 'Lançamento'),
             amount: Math.max(0, round2(row.valor)),
             startDate: normalizeDateISO(row.data),
             freq,
-            installments: freq === 'installments' ? Math.max(2, parcelaTotal) : 1,
+            installments,
             parcelaAtual,
             status: String(row.status || ''),
-            caixinhaId: String(row.caixinha_id || ''),
+            caixinhaId: row.caixinha_id ? sanitizeSafeId(row.caixinha_id) : '',
             categoria: String(row.categoria || ''),
             criadoEm: String(row.criado_em || '')
           };
@@ -1753,11 +1776,11 @@ function doPost(e) {
       state.caixinhas = json.economias
         .filter(row => row && (row.caixinha_id || row.nome) && row.ativa !== false && String(row.ativa).toUpperCase() !== 'FALSE')
         .map(row => ({
-          id: String(row.caixinha_id || uid()),
+          id: sanitizeSafeId(row.caixinha_id) || uid(),
           name: String(row.nome || 'Caixinha'),
           balance: round2(row.saldo_atual),
           goal: Math.max(0, round2(row.meta_valor)),
-          cor: String(row.cor || '#e8a317'),
+          cor: String(row.cor || '#e8a317').replace(/[^#a-zA-Z0-9(),.% -]/g, '').slice(0, 24) || '#e8a317',
           ativa: true,
           criadoEm: String(row.criado_em || '')
         }));
@@ -1855,6 +1878,9 @@ function doPost(e) {
         action: 'sync_all',
         ...buildSyncPayload()
       });
+      if (bodyPayload.length > 2400000){
+        throw new Error('Volume de dados excede o limite de sincronização (2,4 MB). Remova lançamentos antigos ou use backup local.');
+      }
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -1993,9 +2019,14 @@ function doPost(e) {
   }
 
   function importRulesFromOpenFinance(newRules, opts){
-    if (!Array.isArray(newRules) || !newRules.length) return { addedCount: 0, skippedCount: 0 };
-    const existingIds = new Set((state.rules || []).map(r => String(r.id || '')));
+    if (!Array.isArray(newRules) || !newRules.length) return { addedCount: 0, updatedCount: 0, skippedCount: 0 };
+    const replaceExisting = Boolean(opts && opts.replaceExistingIds === true);
+    const existingIndexMap = new Map();
+    (state.rules || []).forEach((r, idx) => {
+      if (r && r.id != null) existingIndexMap.set(String(r.id), idx);
+    });
     let addedCount = 0;
+    let updatedCount = 0;
     let skippedCount = 0;
     const nowIso = new Date().toISOString();
 
@@ -2006,32 +2037,119 @@ function doPost(e) {
       const pilar = ['entrada', 'saida', 'economia', 'diario'].includes(item.pilar) ? item.pilar : 'saida';
       const startDate = normalizeDateISO(item.startDate || TODAY_STR);
       const desc = String(item.desc || 'Lançamento Open Finance').trim().slice(0, 140) || 'Lançamento Open Finance';
-      if (amount <= 0 || existingIds.has(id)){
+      const freq = ['once', 'monthly', 'installments'].includes(item.freq) ? item.freq : 'once';
+      const installments = freq === 'installments'
+        ? Math.min(120, Math.max(2, parseInt(item.installments, 10) || 2))
+        : 1;
+      const parcelaAtual = freq === 'installments'
+        ? Math.min(installments, Math.max(1, parseInt(item.parcelaAtual, 10) || 1))
+        : 1;
+      const caixinhaId = String(item.caixinhaId || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+      const categoria = String(item.categoria || pilar).trim().slice(0, 48);
+      const status = ['efetivado', 'previsto', 'simulacao'].includes(item.status)
+        ? item.status
+        : (startDate <= TODAY_STR ? 'efetivado' : 'previsto');
+
+      if (amount <= 0){
         skippedCount++;
         return;
       }
-      existingIds.add(id);
+
+      if (existingIndexMap.has(id)){
+        if (replaceExisting){
+          const exIdx = existingIndexMap.get(id);
+          const prev = state.rules[exIdx];
+          state.rules[exIdx] = {
+            ...prev,
+            id: prev.id,
+            pilar,
+            desc,
+            amount,
+            startDate,
+            freq,
+            installments,
+            parcelaAtual,
+            caixinhaId: caixinhaId || prev.caixinhaId || '',
+            categoria,
+            status
+          };
+          updatedCount++;
+        } else {
+          skippedCount++;
+        }
+        return;
+      }
+
+      existingIndexMap.set(id, state.rules.length);
       state.rules.push({
         id,
         pilar,
         desc,
         amount,
         startDate,
-        freq: 'once',
-        installments: 1,
-        caixinhaId: '',
-        categoria: String(item.categoria || pilar).trim().slice(0, 48),
-        status: startDate <= TODAY_STR ? 'efetivado' : 'previsto',
+        freq,
+        installments,
+        parcelaAtual,
+        caixinhaId,
+        categoria,
+        status,
         criadoEm: String(item.criadoEm || nowIso)
       });
       addedCount++;
     });
 
-    if (addedCount > 0){
+    if (addedCount > 0 || updatedCount > 0){
       saveState();
       if (!(opts && opts.silent)) renderAll();
     }
-    return { addedCount, skippedCount };
+    return { addedCount, updatedCount, skippedCount };
+  }
+
+  function upsertCaixinhasFromOpenFinance(items, opts){
+    if (!Array.isArray(items) || !items.length) return { addedCount: 0, updatedCount: 0, skippedCount: 0 };
+    if (!Array.isArray(state.caixinhas)) state.caixinhas = [];
+    let addedCount = 0;
+    let updatedCount = 0;
+    let skippedCount = 0;
+    const nowIso = new Date().toISOString();
+
+    items.forEach(item => {
+      if (!item || typeof item !== 'object') { skippedCount++; return; }
+      const id = String(item.id || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+      if (!id || !id.startsWith('cx_of_inv_')) { skippedCount++; return; }
+      const balance = round2(Math.max(0, Number(item.balance) || 0));
+      const existing = state.caixinhas.find(c => c && String(c.id) === id);
+
+      if (existing){
+        existing.balance = balance;
+        existing.ativa = true;
+        if (!existing.name && item.name){
+          existing.name = String(item.name).trim().slice(0, 64);
+        }
+        updatedCount++;
+      } else {
+        const name = String(item.name || 'Investimento Open Finance').trim().slice(0, 64) || 'Investimento Open Finance';
+        const goal = Math.max(0, round2(Number(item.goal) || 0));
+        const cor = String(item.cor || '#2563eb').trim().slice(0, 24) || '#2563eb';
+        const criadoEm = String(item.criadoEm || nowIso);
+        state.caixinhas.push({
+          id,
+          name,
+          balance,
+          goal,
+          cor,
+          ativa: true,
+          criadoEm
+        });
+        addedCount++;
+      }
+    });
+
+    if (addedCount > 0 || updatedCount > 0){
+      saveState();
+      if (!(opts && opts.silent)) renderAll();
+    }
+    return { addedCount, updatedCount, skippedCount };
   }
 
   function reconcileRealBalance(realBalanceTotal){
@@ -2063,6 +2181,7 @@ function doPost(e) {
   window.__FIN_OF_BRIDGE__ = {
     getState: () => state,
     importRules: importRulesFromOpenFinance,
+    upsertCaixinhas: upsertCaixinhasFromOpenFinance,
     reconcileRealBalance,
     getTodayProjectedBalance,
     renderAll,

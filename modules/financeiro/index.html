@@ -185,6 +185,11 @@
 
         <div id="ofLocalFeedback" class="of-feedback" hidden></div>
 
+        <label class="of-toggle-lbl of-ignore-credit-lbl">
+          <input type="checkbox" id="ofChkIgnoreCredit" checked>
+          <span>Ignorar faturas de Cartão de Crédito (mantém apenas pagamentos de fatura da conta corrente)</span>
+        </label>
+
         <div class="of-actions">
           <button type="button" class="btn btn-brand" id="btnOfPickFile">Selecionar Extrato</button>
           <button type="button" class="btn" id="btnOfSandbox">Testar com Dados Simulados (Sandbox Open Finance)</button>
@@ -218,16 +223,39 @@
       </div>
     </div>
 
-    <!-- CONTAS & EXTRATOS RECENTES -->
+    <!-- CONTAS CORRENTES & EXTRATOS RECENTES -->
     <div class="card" style="margin-top:14px">
       <div class="of-section-head">
         <div>
-          <h2 style="margin-bottom:2px"><span>Contas &amp; Extratos Recentes</span></h2>
+          <h2 style="margin-bottom:2px"><span>Contas Correntes &amp; Extratos Recentes</span></h2>
           <span class="hint-txt" id="ofAccountsCount">0 contas registradas</span>
         </div>
         <button type="button" class="btn btn-green btn-sm" id="btnOfReconcileAll">Conciliar Saldo Consolidado</button>
       </div>
       <div id="ofAccountsList" class="of-accounts-grid"></div>
+    </div>
+
+    <!-- INVESTIMENTOS (OPEN FINANCE) -->
+    <div class="card" id="ofInvestmentsCard" style="margin-top:14px">
+      <div class="of-section-head">
+        <div>
+          <h2 style="margin-bottom:2px"><span>Investimentos</span></h2>
+          <span class="hint-txt" id="ofInvestmentsCount">0 ativos registrados</span>
+        </div>
+        <button type="button" class="btn btn-brand btn-sm" id="btnOfSyncAllInv">Sincronizar Todos em Caixinhas</button>
+      </div>
+      <div id="ofInvestmentsList" class="of-accounts-grid"></div>
+    </div>
+
+    <!-- EMPRÉSTIMOS (OPEN FINANCE) -->
+    <div class="card" id="ofLoansCard" style="margin-top:14px">
+      <div class="of-section-head">
+        <div>
+          <h2 style="margin-bottom:2px"><span>Empréstimos &amp; Financiamentos</span></h2>
+          <span class="hint-txt" id="ofLoansCount">0 contratos ativos</span>
+        </div>
+      </div>
+      <div id="ofLoansList" class="of-accounts-grid"></div>
     </div>
   </section>
 </div>
