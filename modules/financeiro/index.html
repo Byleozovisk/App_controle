@@ -64,13 +64,24 @@
 
     <div class="filter-bar">
       <div class="chips" id="filterChips">
-        <button class="chip active" data-filter="todos">Todos</button>
-        <button class="chip" data-filter="entrada"><span class="dot dot-entrada"></span>Entradas</button>
-        <button class="chip" data-filter="saida"><span class="dot dot-saida"></span>Saídas</button>
-        <button class="chip" data-filter="economia"><span class="dot dot-economia"></span>Economias</button>
-        <button class="chip" data-filter="diario"><span class="dot dot-diario"></span>Diários</button>
+        <button type="button" class="chip active" data-filter="todos">Todos</button>
+        <button type="button" class="chip" data-filter="entrada"><span class="dot dot-entrada"></span>Entradas</button>
+        <button type="button" class="chip" data-filter="saida"><span class="dot dot-saida"></span>Saídas</button>
+        <button type="button" class="chip" data-filter="cartao"><span class="dot dot-cartao"></span>💳 Cartão</button>
+        <button type="button" class="chip" data-filter="economia"><span class="dot dot-economia"></span>Economias</button>
+        <button type="button" class="chip" data-filter="diario"><span class="dot dot-diario"></span>Diários</button>
       </div>
-      <span class="hint-txt">Toque em qualquer dia para inspecionar ou lançar</span>
+      <div class="filter-controls">
+        <input type="search" id="finSearchInput" class="filter-search" placeholder="Buscar lançamento, categoria ou cartão..." aria-label="Buscar lançamentos" autocomplete="off">
+        <select id="finCatFilter" class="filter-sel" aria-label="Filtrar por categoria">
+          <option value="">Todas categorias</option>
+        </select>
+        <select id="finCardFilter" class="filter-sel" aria-label="Filtrar por cartão de crédito" hidden>
+          <option value="">Todos os cartões</option>
+        </select>
+        <button type="button" class="chip chip-inst" id="finInstFilter" aria-pressed="false" hidden>Parcelados</button>
+      </div>
+      <div class="active-filter-strip" id="activeFilterStrip" hidden></div>
     </div>
 
     <div class="split-day">
@@ -96,10 +107,11 @@
         </div>
       </div>
 
-      <!-- INSPETOR FIXO NO PC -->
+      <!-- LATERAL: GASTOS POR CATEGORIA + INSPETOR NO PC -->
       <aside class="desktop-side">
-        <div class="card" id="desktopInspectorCard"></div>
-        <div class="card" id="desktopCaixinhasMini"></div>
+        <div class="card cat-spend-card" id="catSpendCard"></div>
+        <div class="card desktop-only-card" id="desktopInspectorCard"></div>
+        <div class="card desktop-only-card" id="desktopCaixinhasMini"></div>
       </aside>
     </div>
   </section>
@@ -186,8 +198,8 @@
         <div id="ofLocalFeedback" class="of-feedback" hidden></div>
 
         <label class="of-toggle-lbl of-ignore-credit-lbl">
-          <input type="checkbox" id="ofChkIgnoreCredit" checked>
-          <span>Ignorar faturas de Cartão de Crédito (mantém apenas pagamentos de fatura da conta corrente)</span>
+          <input type="checkbox" id="ofChkImportCredit" checked>
+          <span>Importar compras de Cartão de Crédito (pilar Cartão — não altera saldo em conta)</span>
         </label>
 
         <div class="of-actions">
@@ -235,6 +247,18 @@
       <div id="ofAccountsList" class="of-accounts-grid"></div>
     </div>
 
+    <!-- CARTÕES DE CRÉDITO (OPEN FINANCE) -->
+    <div class="card" id="ofCreditCardsCard" style="margin-top:14px">
+      <div class="of-section-head">
+        <div>
+          <h2 style="margin-bottom:2px"><span>💳 Cartões de Crédito</span></h2>
+          <span class="hint-txt" id="ofCreditCardsCount">0 cartões registrados</span>
+        </div>
+        <span class="of-badge of-badge-cc">Não altera saldo em conta</span>
+      </div>
+      <div id="ofCreditCardsList" class="of-accounts-grid"></div>
+    </div>
+
     <!-- INVESTIMENTOS (OPEN FINANCE) -->
     <div class="card" id="ofInvestmentsCard" style="margin-top:14px">
       <div class="of-section-head">
@@ -271,13 +295,27 @@
     <div class="pilar-grid" id="pilarSelector">
       <button type="button" class="pilar-btn" data-p="entrada" data-active="false">+ Entrada</button>
       <button type="button" class="pilar-btn" data-p="saida" data-active="true">- Saída</button>
+      <button type="button" class="pilar-btn" data-p="cartao" data-active="false">💳 Cartão</button>
       <button type="button" class="pilar-btn" data-p="economia" data-active="false">Economia</button>
       <button type="button" class="pilar-btn" data-p="diario" data-active="false">Diário</button>
     </div>
 
     <div class="fg">
-      <label>Descrição</label>
-      <input type="text" id="fDesc" placeholder="Ex: Salário, Aluguel, Notebook, Reserva...">
+      <label for="fDesc">Descrição</label>
+      <input type="text" id="fDesc" placeholder="Ex: Salário, Aluguel, Supermercado, Notebook...">
+    </div>
+
+    <div class="row-2">
+      <div class="fg">
+        <label for="fCategoria">Categoria (opcional)</label>
+        <input type="text" id="fCategoria" list="finCatList" placeholder="Ex: Alimentação, Supermercado, Moradia..." autocomplete="off">
+        <datalist id="finCatList"></datalist>
+      </div>
+      <div class="fg" id="fgCardName" style="display:none">
+        <label for="fCardName">Cartão (opcional)</label>
+        <input type="text" id="fCardName" list="finCardList" placeholder="Ex: Nubank, Itaú, Mercado Pago, Porto Bank..." autocomplete="off">
+        <datalist id="finCardList"></datalist>
+      </div>
     </div>
 
     <div class="row-2">

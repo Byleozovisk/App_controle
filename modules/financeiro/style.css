@@ -25,6 +25,11 @@
   --purple-ink:#6d28d9;
   --purple-soft:rgba(124,58,237,.11);
   --purple-border:rgba(124,58,237,.38);
+  --cc:#0284C7;
+  --cc-ink:#0369A1;
+  --cc-soft:rgba(2,132,199,.11);
+  --cc-border:rgba(2,132,199,.34);
+  --cc-row:rgba(2,132,199,.045);
   --shadow:0 2px 10px rgba(15,23,42,.05);
   box-sizing:border-box;
   padding-top:env(safe-area-inset-top,0px);
@@ -55,6 +60,11 @@
     --purple-ink:#c4b5fd;
     --purple-soft:rgba(139,92,246,.16);
     --purple-border:rgba(167,139,250,.42);
+    --cc:#38BDF8;
+    --cc-ink:#7DD3FC;
+    --cc-soft:rgba(56,189,248,.15);
+    --cc-border:rgba(56,189,248,.36);
+    --cc-row:rgba(56,189,248,.07);
     --shadow:0 4px 16px rgba(0,0,0,.28);
   }
 }
@@ -82,6 +92,11 @@
   --purple-ink:#c4b5fd;
   --purple-soft:rgba(139,92,246,.16);
   --purple-border:rgba(167,139,250,.42);
+  --cc:#38BDF8;
+  --cc-ink:#7DD3FC;
+  --cc-soft:rgba(56,189,248,.15);
+  --cc-border:rgba(56,189,248,.36);
+  --cc-row:rgba(56,189,248,.07);
   --shadow:0 4px 16px rgba(0,0,0,.28);
 }
 
@@ -430,17 +445,263 @@ button,select,input{font-family:inherit}
 .c-blue{color:var(--brand)}
 .c-amber{color:var(--amber)}
 .c-purple{color:var(--purple-ink)}
+.c-cc{color:var(--cc-ink)}
+
+/* ===== CORES ERGONÔMICAS POR EMISSOR DE CARTÃO (WCAG AA — CLARO/ESCURO) ===== */
+[data-card-brand]{
+  --cb-accent:var(--cc);
+  --cb-ink:var(--cc-ink);
+  --cb-soft:var(--cc-soft);
+  --cb-border:var(--cc-border);
+  --cb-row:var(--cc-row);
+}
+[data-card-brand="nubank"]{
+  --cb-accent:#8B5CF6;
+  --cb-ink:#6D28D9;
+  --cb-soft:rgba(124,58,237,.12);
+  --cb-border:rgba(124,58,237,.35);
+  --cb-row:rgba(124,58,237,.05);
+}
+[data-card-brand="itau"]{
+  --cb-accent:#EA580C;
+  --cb-ink:#C2410C;
+  --cb-soft:rgba(234,88,12,.12);
+  --cb-border:rgba(234,88,12,.35);
+  --cb-row:rgba(234,88,12,.05);
+}
+[data-card-brand="mercadopago"]{
+  --cb-accent:#CA8A04;
+  --cb-ink:#854D0E;
+  --cb-soft:rgba(234,179,8,.16);
+  --cb-border:rgba(202,138,4,.40);
+  --cb-row:rgba(234,179,8,.06);
+}
+[data-card-brand="porto"]{
+  --cb-accent:#0284C7;
+  --cb-ink:#0369A1;
+  --cb-soft:rgba(2,132,199,.12);
+  --cb-border:rgba(2,132,199,.36);
+  --cb-row:rgba(2,132,199,.05);
+}
+[data-card-brand="inter"]{
+  --cb-accent:#D97706;
+  --cb-ink:#9A3412;
+  --cb-soft:rgba(217,119,6,.13);
+  --cb-border:rgba(217,119,6,.36);
+  --cb-row:rgba(217,119,6,.05);
+}
+[data-card-brand="bradesco"]{
+  --cb-accent:#BE123C;
+  --cb-ink:#9F1239;
+  --cb-soft:rgba(190,18,60,.11);
+  --cb-border:rgba(190,18,60,.34);
+  --cb-row:rgba(190,18,60,.045);
+}
+[data-card-brand="santander"]{
+  --cb-accent:#DC2626;
+  --cb-ink:#B91C1C;
+  --cb-soft:rgba(220,38,38,.11);
+  --cb-border:rgba(220,38,38,.34);
+  --cb-row:rgba(220,38,38,.045);
+}
+[data-card-brand="bb"]{
+  --cb-accent:#1D4ED8;
+  --cb-ink:#1E40AF;
+  --cb-soft:rgba(29,78,216,.11);
+  --cb-border:rgba(29,78,216,.34);
+  --cb-row:rgba(29,78,216,.045);
+}
+[data-card-brand="c6"]{
+  --cb-accent:#334155;
+  --cb-ink:#1E293B;
+  --cb-soft:rgba(51,65,85,.12);
+  --cb-border:rgba(51,65,85,.34);
+  --cb-row:rgba(51,65,85,.045);
+}
+[data-card-brand="btg"]{
+  --cb-accent:#4338CA;
+  --cb-ink:#3730A3;
+  --cb-soft:rgba(67,56,202,.11);
+  --cb-border:rgba(67,56,202,.34);
+  --cb-row:rgba(67,56,202,.045);
+}
+[data-card-brand="caixa"]{
+  --cb-accent:#1E40AF;
+  --cb-ink:#1E3A8A;
+  --cb-soft:rgba(30,64,175,.11);
+  --cb-border:rgba(30,64,175,.34);
+  --cb-row:rgba(30,64,175,.045);
+}
+[data-card-brand="xp"]{
+  --cb-accent:#B45309;
+  --cb-ink:#92400E;
+  --cb-soft:rgba(180,83,9,.13);
+  --cb-border:rgba(180,83,9,.36);
+  --cb-row:rgba(180,83,9,.05);
+}
+[data-card-brand="picpay"]{
+  --cb-accent:#059669;
+  --cb-ink:#047857;
+  --cb-soft:rgba(5,150,105,.12);
+  --cb-border:rgba(5,150,105,.35);
+  --cb-row:rgba(5,150,105,.05);
+}
+
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) [data-card-brand="nubank"]{--cb-accent:#A78BFA;--cb-ink:#C4B5FD;--cb-soft:rgba(139,92,246,.18);--cb-border:rgba(167,139,250,.40);--cb-row:rgba(139,92,246,.08)}
+  :root:not([data-theme="light"]) [data-card-brand="itau"]{--cb-accent:#FB923C;--cb-ink:#FDBA74;--cb-soft:rgba(251,146,60,.18);--cb-border:rgba(251,146,60,.40);--cb-row:rgba(251,146,60,.08)}
+  :root:not([data-theme="light"]) [data-card-brand="mercadopago"]{--cb-accent:#FACC15;--cb-ink:#FDE047;--cb-soft:rgba(250,204,21,.16);--cb-border:rgba(250,204,21,.38);--cb-row:rgba(250,204,21,.07)}
+  :root:not([data-theme="light"]) [data-card-brand="porto"]{--cb-accent:#38BDF8;--cb-ink:#7DD3FC;--cb-soft:rgba(56,189,248,.18);--cb-border:rgba(56,189,248,.40);--cb-row:rgba(56,189,248,.08)}
+  :root:not([data-theme="light"]) [data-card-brand="inter"]{--cb-accent:#F59E0B;--cb-ink:#FCD34D;--cb-soft:rgba(245,158,11,.17);--cb-border:rgba(245,158,11,.38);--cb-row:rgba(245,158,11,.07)}
+  :root:not([data-theme="light"]) [data-card-brand="bradesco"]{--cb-accent:#FB7185;--cb-ink:#FDA4AF;--cb-soft:rgba(251,113,133,.16);--cb-border:rgba(251,113,133,.38);--cb-row:rgba(251,113,133,.07)}
+  :root:not([data-theme="light"]) [data-card-brand="santander"]{--cb-accent:#F87171;--cb-ink:#FCA5A5;--cb-soft:rgba(248,113,113,.16);--cb-border:rgba(248,113,113,.38);--cb-row:rgba(248,113,113,.07)}
+  :root:not([data-theme="light"]) [data-card-brand="bb"]{--cb-accent:#60A5FA;--cb-ink:#93C5FD;--cb-soft:rgba(96,165,250,.17);--cb-border:rgba(96,165,250,.38);--cb-row:rgba(96,165,250,.07)}
+  :root:not([data-theme="light"]) [data-card-brand="c6"]{--cb-accent:#94A3B8;--cb-ink:#CBD5E1;--cb-soft:rgba(148,163,184,.18);--cb-border:rgba(148,163,184,.38);--cb-row:rgba(148,163,184,.08)}
+  :root:not([data-theme="light"]) [data-card-brand="btg"]{--cb-accent:#818CF8;--cb-ink:#A5B4FC;--cb-soft:rgba(129,140,248,.17);--cb-border:rgba(129,140,248,.38);--cb-row:rgba(129,140,248,.07)}
+  :root:not([data-theme="light"]) [data-card-brand="caixa"]{--cb-accent:#60A5FA;--cb-ink:#BFDBFE;--cb-soft:rgba(96,165,250,.17);--cb-border:rgba(96,165,250,.38);--cb-row:rgba(96,165,250,.07)}
+  :root:not([data-theme="light"]) [data-card-brand="xp"]{--cb-accent:#FBBF24;--cb-ink:#FDE68A;--cb-soft:rgba(251,191,36,.16);--cb-border:rgba(251,191,36,.38);--cb-row:rgba(251,191,36,.07)}
+  :root:not([data-theme="light"]) [data-card-brand="picpay"]{--cb-accent:#34D399;--cb-ink:#6EE7B7;--cb-soft:rgba(52,211,153,.17);--cb-border:rgba(52,211,153,.38);--cb-row:rgba(52,211,153,.07)}
+}
+:root[data-theme="dark"] [data-card-brand="nubank"]{--cb-accent:#A78BFA;--cb-ink:#C4B5FD;--cb-soft:rgba(139,92,246,.18);--cb-border:rgba(167,139,250,.40);--cb-row:rgba(139,92,246,.08)}
+:root[data-theme="dark"] [data-card-brand="itau"]{--cb-accent:#FB923C;--cb-ink:#FDBA74;--cb-soft:rgba(251,146,60,.18);--cb-border:rgba(251,146,60,.40);--cb-row:rgba(251,146,60,.08)}
+:root[data-theme="dark"] [data-card-brand="mercadopago"]{--cb-accent:#FACC15;--cb-ink:#FDE047;--cb-soft:rgba(250,204,21,.16);--cb-border:rgba(250,204,21,.38);--cb-row:rgba(250,204,21,.07)}
+:root[data-theme="dark"] [data-card-brand="porto"]{--cb-accent:#38BDF8;--cb-ink:#7DD3FC;--cb-soft:rgba(56,189,248,.18);--cb-border:rgba(56,189,248,.40);--cb-row:rgba(56,189,248,.08)}
+:root[data-theme="dark"] [data-card-brand="inter"]{--cb-accent:#F59E0B;--cb-ink:#FCD34D;--cb-soft:rgba(245,158,11,.17);--cb-border:rgba(245,158,11,.38);--cb-row:rgba(245,158,11,.07)}
+:root[data-theme="dark"] [data-card-brand="bradesco"]{--cb-accent:#FB7185;--cb-ink:#FDA4AF;--cb-soft:rgba(251,113,133,.16);--cb-border:rgba(251,113,133,.38);--cb-row:rgba(251,113,133,.07)}
+:root[data-theme="dark"] [data-card-brand="santander"]{--cb-accent:#F87171;--cb-ink:#FCA5A5;--cb-soft:rgba(248,113,113,.16);--cb-border:rgba(248,113,113,.38);--cb-row:rgba(248,113,113,.07)}
+:root[data-theme="dark"] [data-card-brand="bb"]{--cb-accent:#60A5FA;--cb-ink:#93C5FD;--cb-soft:rgba(96,165,250,.17);--cb-border:rgba(96,165,250,.38);--cb-row:rgba(96,165,250,.07)}
+:root[data-theme="dark"] [data-card-brand="c6"]{--cb-accent:#94A3B8;--cb-ink:#CBD5E1;--cb-soft:rgba(148,163,184,.18);--cb-border:rgba(148,163,184,.38);--cb-row:rgba(148,163,184,.08)}
+:root[data-theme="dark"] [data-card-brand="btg"]{--cb-accent:#818CF8;--cb-ink:#A5B4FC;--cb-soft:rgba(129,140,248,.17);--cb-border:rgba(129,140,248,.38);--cb-row:rgba(129,140,248,.07)}
+:root[data-theme="dark"] [data-card-brand="caixa"]{--cb-accent:#60A5FA;--cb-ink:#BFDBFE;--cb-soft:rgba(96,165,250,.17);--cb-border:rgba(96,165,250,.38);--cb-row:rgba(96,165,250,.07)}
+:root[data-theme="dark"] [data-card-brand="xp"]{--cb-accent:#FBBF24;--cb-ink:#FDE68A;--cb-soft:rgba(251,191,36,.16);--cb-border:rgba(251,191,36,.38);--cb-row:rgba(251,191,36,.07)}
+:root[data-theme="dark"] [data-card-brand="picpay"]{--cb-accent:#34D399;--cb-ink:#6EE7B7;--cb-soft:rgba(52,211,153,.17);--cb-border:rgba(52,211,153,.38);--cb-row:rgba(52,211,153,.07)}
+
+.kpi-cc-pill{
+  margin-top:6px;
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  padding:3px 9px;
+  border-radius:999px;
+  border:1px solid var(--cc-border);
+  background:var(--cc-soft);
+  color:var(--cc-ink);
+  font-size:11px;
+  font-weight:700;
+  cursor:pointer;
+  line-height:1.3;
+  max-width:100%;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  transition:filter .15s,transform .12s;
+}
+.kpi-cc-pill:hover{filter:brightness(.95);transform:translateY(-1px)}
 
 /* ===== FILTER BAR ===== */
 .filter-bar{
   display:flex;
-  flex-wrap:wrap;
-  align-items:center;
-  justify-content:space-between;
-  gap:10px;
+  flex-direction:column;
+  align-items:stretch;
+  gap:8px;
   margin-bottom:12px;
   width:100%;
 }
+.filter-controls{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+  width:100%;
+}
+.filter-search{
+  flex:1 1 200px;
+  min-width:0;
+  padding:7px 12px;
+  border-radius:999px;
+  border:1px solid var(--line);
+  background:var(--surface);
+  color:var(--ink);
+  font-size:13px;
+}
+.filter-search::placeholder{color:var(--muted)}
+.filter-sel{
+  flex:0 1 auto;
+  min-width:0;
+  max-width:100%;
+  padding:7px 12px;
+  border-radius:999px;
+  border:1px solid var(--line);
+  background:var(--surface);
+  color:var(--ink);
+  font-size:12.5px;
+  font-weight:600;
+  cursor:pointer;
+}
+.chip-inst.active{
+  background:var(--cc);
+  border-color:var(--cc);
+  color:#fff;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) .chip-inst.active{color:#082F49}
+}
+:root[data-theme="dark"] .chip-inst.active{color:#082F49}
+.of-edit-card-preview{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:10px 12px;
+  border-radius:12px;
+  border:1px solid var(--cb-border,var(--cc-border));
+  border-left:4px solid var(--cb-accent,var(--cc));
+  background:var(--cb-row,var(--cc-row));
+  margin-bottom:12px;
+}
+.active-filter-strip{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  padding:8px 12px;
+  border-radius:12px;
+  background:var(--surface);
+  border:1px solid var(--cc-border);
+  box-shadow:var(--shadow);
+  font-size:12.5px;
+}
+.af-summary{
+  font-weight:700;
+  color:var(--ink);
+  font-variant-numeric:tabular-nums;
+}
+.af-pills{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px;
+}
+.af-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:3px 9px;
+  border-radius:999px;
+  border:1px solid var(--line);
+  background:var(--surface-2);
+  color:var(--ink);
+  font-size:11.5px;
+  font-weight:600;
+  cursor:pointer;
+  transition:border-color .15s,background .15s;
+}
+.af-pill:hover{
+  border-color:var(--red);
+  color:var(--red);
+}
+.dot-cartao{background:var(--cc)}
 .chips{
   display:flex;
   flex-wrap:wrap;
@@ -484,10 +745,19 @@ button,select,input{font-family:inherit}
 
 /* ===== RESPONSIVE DAY-BY-DAY LAYOUT (FULL WIDTH TABLE) ===== */
 .split-day{
-  display:block;
+  display:flex;
+  flex-direction:column;
+  gap:12px;
   width:100%;
 }
 .desktop-side{
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+  order:-1;
+  width:100%;
+}
+.desktop-side .desktop-only-card{
   display:none;
 }
 @media (min-width:980px){
@@ -499,13 +769,185 @@ button,select,input{font-family:inherit}
     width:100%;
   }
   .desktop-side{
-    display:flex;
-    flex-direction:column;
+    order:0;
     gap:14px;
     position:sticky;
     top:16px;
     width:100%;
   }
+  .desktop-side .desktop-only-card{
+    display:block;
+  }
+  .cat-collapse-btn{
+    display:none!important;
+  }
+}
+
+/* ===== WIDGET GASTOS POR CATEGORIA ===== */
+.cat-spend-card .cat-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  flex-wrap:wrap;
+  margin-bottom:10px;
+}
+.cat-spend-card .cat-head-title{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font-size:15px;
+  font-weight:700;
+  color:var(--ink);
+}
+.cat-total-badge{
+  font-size:12px;
+  font-weight:800;
+  padding:2px 8px;
+  border-radius:999px;
+  background:var(--surface-2);
+  border:1px solid var(--line);
+  color:var(--ink);
+  font-variant-numeric:tabular-nums;
+}
+.cat-collapse-btn{
+  border:1px solid var(--line);
+  background:var(--surface-2);
+  color:var(--muted);
+  border-radius:999px;
+  padding:3px 10px;
+  font-size:11.5px;
+  font-weight:700;
+  cursor:pointer;
+}
+.cat-scope-tabs{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(64px,1fr));
+  gap:4px;
+  padding:3px;
+  border-radius:10px;
+  background:var(--surface-2);
+  border:1px solid var(--line);
+  margin-bottom:10px;
+}
+.cat-scope-btn{
+  border:1px solid transparent;
+  background:transparent;
+  color:var(--muted);
+  border-radius:7px;
+  padding:5px 8px;
+  font-size:11.5px;
+  font-weight:700;
+  cursor:pointer;
+  text-align:center;
+  transition:all .15s;
+}
+.cat-scope-btn.active{
+  background:var(--surface);
+  color:var(--ink);
+  border-color:var(--line);
+  box-shadow:0 1px 3px rgba(0,0,0,.06);
+}
+.cat-scope-btn[data-cat-scope="cartao"].active{
+  color:var(--cc-ink);
+  border-color:var(--cc-border);
+  background:var(--cc-soft);
+}
+.cat-bars{
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+}
+.cat-bar-row{
+  width:100%;
+  text-align:left;
+  border:1px solid transparent;
+  background:transparent;
+  padding:5px 6px;
+  border-radius:9px;
+  cursor:pointer;
+  transition:background .15s,border-color .15s,opacity .15s;
+}
+.cat-bar-row:hover{
+  background:var(--surface-2);
+}
+.cat-bar-row.is-active{
+  background:var(--cc-soft);
+  border-color:var(--cc-border);
+}
+.cat-bar-row.is-dimmed{
+  opacity:.45;
+}
+.cat-bar-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  font-size:12px;
+  margin-bottom:4px;
+}
+.cat-bar-name{
+  font-weight:700;
+  color:var(--ink);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  min-width:0;
+}
+.cat-bar-val{
+  font-weight:700;
+  color:var(--ink);
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+  flex:none;
+}
+.cat-bar-pct{
+  color:var(--muted);
+  font-weight:600;
+  font-size:11px;
+  margin-right:4px;
+}
+.cat-bar-track{
+  width:100%;
+  height:7px;
+  border-radius:999px;
+  background:var(--track);
+  overflow:hidden;
+}
+.cat-bar-fill{
+  height:100%;
+  border-radius:999px;
+  background:linear-gradient(90deg,var(--brand),var(--cc));
+  transition:width .25s ease;
+}
+.cat-bar-row.is-active .cat-bar-fill{
+  background:var(--cc);
+}
+.cat-more-btn{
+  margin-top:8px;
+  width:100%;
+  border:1px dashed var(--line);
+  background:transparent;
+  color:var(--muted);
+  border-radius:8px;
+  padding:6px 10px;
+  font-size:12px;
+  font-weight:700;
+  cursor:pointer;
+}
+.cat-more-btn:hover{
+  color:var(--ink);
+  border-color:var(--brand);
+}
+.cat-anti-dup-note{
+  margin-top:9px;
+  padding:7px 9px;
+  border-radius:8px;
+  background:var(--surface-2);
+  border:1px solid var(--line);
+  font-size:11px;
+  color:var(--muted);
+  line-height:1.4;
 }
 
 .table-card{
@@ -606,8 +1048,42 @@ table.day-table tbody td{
   align-items:center;
   gap:6px;
   line-height:1.35;
-  padding:1px 0;
+  padding:2px 0;
   min-width:0;
+}
+.lanc-item.is-cartao{
+  border-left:3px solid var(--cb-accent,var(--cc));
+  background:var(--cb-row,var(--cc-row));
+  padding:3px 7px;
+  border-radius:6px;
+  margin:2px 0;
+}
+.lanc-item.is-cartao .lanc-val{
+  color:var(--cb-ink,var(--cc-ink));
+}
+.lanc-head{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  min-width:0;
+  flex:1;
+}
+.lanc-meta-row{
+  display:flex;
+  align-items:center;
+  gap:5px;
+  flex:none;
+}
+.lanc-pills{
+  display:flex;
+  align-items:center;
+  gap:4px;
+  flex:none;
+}
+.cc-icon{
+  font-size:11px;
+  line-height:1;
+  flex:none;
 }
 .lanc-title{
   font-weight:600;
@@ -626,10 +1102,71 @@ table.day-table tbody td{
   color:var(--muted);
   flex:none;
 }
+.lanc-tag.inst-badge{
+  background:var(--cb-soft,var(--cc-soft));
+  color:var(--cb-ink,var(--cc-ink));
+}
+.card-pill,
+.cc-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:3px;
+  padding:1px 7px;
+  border-radius:999px;
+  border:1px solid var(--cb-border,var(--cc-border));
+  background:var(--cb-soft,var(--cc-soft));
+  color:var(--cb-ink,var(--cc-ink));
+  font-size:10px;
+  font-weight:700;
+  line-height:1.35;
+  cursor:pointer;
+  white-space:nowrap;
+  max-width:136px;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  flex:none;
+  transition:filter .12s;
+}
+.card-pill:hover,
+.cc-pill:hover{filter:brightness(.93)}
+.cat-pill{
+  display:inline-flex;
+  align-items:center;
+  padding:1px 6px;
+  border-radius:999px;
+  border:1px solid transparent;
+  background:var(--track);
+  color:var(--muted);
+  font-size:10px;
+  font-weight:600;
+  line-height:1.35;
+  cursor:pointer;
+  white-space:nowrap;
+  max-width:110px;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  flex:none;
+  transition:border-color .12s,color .12s;
+}
+.cat-pill:hover{
+  border-color:var(--brand);
+  color:var(--ink);
+}
 .lanc-val{
   font-weight:700;
   font-size:12px;
   flex:none;
+  white-space:nowrap;
+}
+.insp-item.is-cartao{
+  border-left:3px solid var(--cb-accent,var(--cc));
+  background:var(--cb-row,var(--cc-row));
+}
+.empty-filter-row td{
+  text-align:center;
+  padding:24px 12px!important;
+  color:var(--muted);
+  cursor:default;
 }
 .empty-dash{
   color:var(--muted);
@@ -857,16 +1394,19 @@ table.m-table tbody tr:hover{background:var(--surface-2)}
 
 .pilar-grid{
   display:grid;
-  grid-template-columns:repeat(4,1fr);
+  grid-template-columns:repeat(5,1fr);
   gap:6px;
   margin-bottom:12px;
+}
+@media (max-width:480px){
+  .pilar-grid{grid-template-columns:repeat(3,1fr)}
 }
 .pilar-btn{
   border:1px solid var(--line);
   background:var(--surface-2);
   color:var(--ink);
   border-radius:8px;
-  padding:9px 6px;
+  padding:9px 5px;
   font-size:12px;
   font-weight:700;
   cursor:pointer;
@@ -874,6 +1414,7 @@ table.m-table tbody tr:hover{background:var(--surface-2)}
 }
 .pilar-btn[data-active="true"][data-p="entrada"]{background:var(--green-soft);border-color:var(--green);color:var(--green)}
 .pilar-btn[data-active="true"][data-p="saida"]{background:var(--red-soft);border-color:var(--red);color:var(--red)}
+.pilar-btn[data-active="true"][data-p="cartao"]{background:var(--cc-soft);border-color:var(--cc);color:var(--cc-ink)}
 .pilar-btn[data-active="true"][data-p="economia"]{background:var(--amber-soft);border-color:var(--amber);color:var(--amber)}
 .pilar-btn[data-active="true"][data-p="diario"]{background:var(--purple-soft);border-color:var(--purple);color:var(--purple-ink)}
 
@@ -914,6 +1455,7 @@ table.m-table tbody tr:hover{background:var(--surface-2)}
 }
 .sim-alert.ok{background:var(--green-soft);color:var(--green)}
 .sim-alert.warn{background:var(--red-soft);color:var(--red)}
+.sim-alert.info{background:var(--cc-soft);color:var(--cc-ink);border:1px solid var(--cc-border)}
 
 /* ===== OPEN FINANCE (V22 BENTO, LIGHT/DARK & MOBILE 390PX) ===== */
 .of-grid{
@@ -987,6 +1529,36 @@ table.m-table tbody tr:hover{background:var(--surface-2)}
   background:var(--red-soft);
   color:#b91c1c;
   border-color:transparent;
+}
+.of-badge-cc{
+  background:var(--cc-soft);
+  color:var(--cc-ink);
+  border-color:var(--cc-border);
+}
+.of-acc-card.is-credit-card{
+  border-left:4px solid var(--cb-accent,var(--cc));
+  background:linear-gradient(180deg,var(--cb-row,var(--cc-row)) 0%,var(--surface-2) 100%);
+}
+.of-acc-card.is-credit-card .of-acc-bal{
+  color:var(--cb-ink,var(--cc-ink));
+}
+.of-cc-limit-track{
+  height:7px;
+  width:100%;
+  border-radius:999px;
+  background:var(--track);
+  overflow:hidden;
+  margin:7px 0 5px;
+}
+.of-cc-limit-fill{
+  height:100%;
+  border-radius:999px;
+  background:var(--cb-accent,var(--cc));
+  transition:width .25s ease;
+}
+.of-tx-row.is-cartao{
+  border-left:3px solid var(--cb-accent,var(--cc));
+  background:var(--cb-row,var(--cc-row));
 }
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]) .of-badge-green{color:var(--green)}
@@ -1418,7 +1990,7 @@ table.m-table tbody tr:hover{background:var(--surface-2)}
 
 .of-preview-tabs{
   display:grid;
-  grid-template-columns:repeat(3,minmax(0,1fr));
+  grid-template-columns:repeat(4,minmax(0,1fr));
   gap:6px;
   padding:4px;
   border-radius:12px;
@@ -1539,7 +2111,7 @@ table.m-table tbody tr:hover{background:var(--surface-2)}
     grid-template-columns:1fr;
   }
   .of-preview-tabs{
-    grid-template-columns:1fr;
+    grid-template-columns:repeat(2,minmax(0,1fr));
   }
   .of-ptab{
     white-space:normal;
@@ -1562,5 +2134,65 @@ table.m-table tbody tr:hover{background:var(--surface-2)}
   }
   .of-dropzone{
     padding:18px 12px;
+  }
+}
+
+/* ===== MOBILE CLEAN 2-LINE LANC-ITEM & 390PX ZERO-OVERFLOW ===== */
+@media (max-width:640px){
+  .filter-controls{
+    gap:6px;
+  }
+  .filter-search{
+    flex:1 1 100%;
+  }
+  .filter-sel{
+    flex:1 1 44%;
+  }
+  .lanc-item{
+    flex-direction:column;
+    align-items:stretch;
+    gap:3px;
+    padding:4px 0;
+  }
+  .lanc-item.is-cartao{
+    padding:5px 6px;
+  }
+  .lanc-head{
+    width:100%;
+  }
+  .lanc-meta-row{
+    width:100%;
+    justify-content:space-between;
+    flex-wrap:wrap;
+    gap:4px;
+  }
+  .lanc-pills{
+    flex-wrap:wrap;
+    min-width:0;
+  }
+  .lanc-tag.is-once{
+    display:none;
+  }
+  .card-pill,
+  .cc-pill{
+    max-width:116px;
+  }
+  .cat-pill{
+    max-width:96px;
+  }
+}
+@media (max-width:480px){
+  html body[data-module="financeiro"] table.day-table col.c-dia{width:46px}
+  html body[data-module="financeiro"] table.day-table col.c-lanc{width:auto}
+  html body[data-module="financeiro"] table.day-table col.c-var{width:70px}
+  html body[data-module="financeiro"] table.day-table col.c-sal{width:82px}
+  html body[data-module="financeiro"] table.day-table thead th,
+  html body[data-module="financeiro"] table.day-table tbody td{
+    padding:7px 4px;
+    font-size:11.5px;
+  }
+  html body[data-module="financeiro"] .td-var,
+  html body[data-module="financeiro"] .td-sal{
+    font-size:11px;
   }
 }

@@ -63,6 +63,68 @@
   function uid(){
     return 'id_' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
   }
+  function stripAccents(str){
+    return String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+  function resolveCardBrand(cardName){
+    const s = stripAccents(cardName).toLowerCase();
+    if (!s) return 'default';
+    if (/\bnu\b|nubank|ultravioleta|nu\s*bank/.test(s)) return 'nubank';
+    if (/itau|itaucard|personnalite|uniclass|credicard|azul\s*itau|latam\s*pass\s*itau/.test(s)) return 'itau';
+    if (/mercado\s*pago|mercadopago|\bmp\b/.test(s)) return 'mercadopago';
+    if (/porto\s*bank|porto\s*seguro|\bporto\b/.test(s)) return 'porto';
+    if (/\binter\b|banco\s*inter/.test(s)) return 'inter';
+    if (/bradesco|bradescard|\bnext\b|elo\s*nanquim/.test(s)) return 'bradesco';
+    if (/santander|\bsx\b|\bunique\b|esfera|\bway\b/.test(s)) return 'santander';
+    if (/banco\s*do\s*brasil|ourocard|\bbb\b/.test(s)) return 'bb';
+    if (/\bc6\b|c6\s*bank|carbon/.test(s)) return 'c6';
+    if (/\bbtg\b|pactual/.test(s)) return 'btg';
+    if (/caixa|\bcef\b/.test(s)) return 'caixa';
+    if (/\bxp\b|\brico\b/.test(s)) return 'xp';
+    if (/picpay|pic\s*pay/.test(s)) return 'picpay';
+    return 'default';
+  }
+  function maskCardLast4(raw){
+    const digits = String(raw || '').replace(/\D/g, '');
+    if (digits.length >= 4) return '•••• ' + digits.slice(-4);
+    return '';
+  }
+  function stripSensitiveCardNumbers(str){
+    return String(str || '').replace(/(?:\d[\s-]?){8,19}/g, (match) => {
+      const d = match.replace(/\D/g, '');
+      return d.length >= 8 ? ('••' + d.slice(-4)) : match;
+    }).replace(/\s+/g, ' ').trim();
+  }
+  function getItemCategory(it){
+    if (!it) return 'Outros';
+    if (it.isDailyAuto) return 'Orçamento Diário';
+    const raw = String(it.categoria || '').trim();
+    const low = stripAccents(raw).toLowerCase();
+    if (raw && !['saida', 'entrada', 'economia', 'diario', 'cartao', 'geral'].includes(low)){
+      return raw;
+    }
+    if (it.pilar === 'entrada') return 'Receita';
+    if (it.pilar === 'economia') return 'Reserva';
+    if (it.pilar === 'diario') return 'Gasto Diário';
+    return 'Outros';
+  }
+  function isInvoicePaymentItem(it){
+    if (!it || it.pilar === 'cartao' || it.pilar === 'entrada' || it.pilar === 'economia') return false;
+    const catNorm = stripAccents(it.categoria || '').toLowerCase().trim();
+    if (catNorm === 'cartao de credito' || catNorm === 'fatura cartao' || catNorm === 'fatura de cartao') return true;
+    const text = stripAccents(it.desc || '').toLowerCase();
+    return (
+      /(pag(amento|to|\.)?|pgto\.?|deb(ito|\.)?\s*aut(omatico|\.)?)\s*(de\s*|da\s*|do\s*)?(fatura|cartao)/.test(text) ||
+      /fatura\s*(do\s*|de\s*|da\s*)?(cartao|credito|nubank|itau|itaucard|ourocard|credicard|bradescard|bradesco|santander|inter|c6|xp|btg|rico|mercado\s*pago|porto|amazon|picpay|bb|caixa|sicredi|sicoob|pan|neon|will|mastercard|visa|elo|amex|hipercard)/.test(text) ||
+      /cartao\s*de\s*credito/.test(text)
+    );
+  }
+  const DEFAULT_CATEGORIES = [
+    'Alimentação', 'Supermercado', 'Moradia', 'Contas Fixas', 'Transporte',
+    'Combustível', 'Assinaturas', 'Compras', 'Saúde', 'Lazer',
+    'Educação', 'Viagem', 'Pets', 'Cuidados Pessoais', 'Empréstimos',
+    'Serviços', 'Cartão de Crédito', 'Salário', 'Reserva', 'Outros'
+  ];
 
   function createDemoData(){
     const ym = CURRENT_YM;
@@ -129,9 +191,67 @@
 
   let activeTab = 'dia';
   let viewYm = CURRENT_YM;
-  let activeFilter = 'todos';
   let selectedDateStr = TODAY_STR;
   let chartInstance = null;
+
+  const filterState = {
+    pilar: 'todos',
+    search: '',
+    categoria: '',
+    card: '',
+    onlyInstallments: false
+  };
+  let catScope = 'todos';
+  let catExpanded = false;
+  let catMobileCollapsed = false;
+
+  function hasActiveFilters(){
+    return filterState.pilar !== 'todos' ||
+      Boolean(filterState.search.trim()) ||
+      Boolean(filterState.categoria) ||
+      Boolean(filterState.card) ||
+      filterState.onlyInstallments;
+  }
+
+  function normalizeKey(str){
+    return stripAccents(str).toLowerCase().trim();
+  }
+
+  function matchesFilters(it){
+    if (filterState.pilar !== 'todos' && it.pilar !== filterState.pilar) return false;
+    if (filterState.categoria && normalizeKey(getItemCategory(it)) !== normalizeKey(filterState.categoria)) return false;
+    if (filterState.card && (it.pilar !== 'cartao' || (it.cardName || 'Cartão') !== filterState.card)) return false;
+    if (filterState.onlyInstallments && !it.isInstallment) return false;
+    const q = normalizeKey(filterState.search);
+    if (q){
+      const hay = normalizeKey(`${it.desc || ''} ${getItemCategory(it)} ${it.cardName || ''} ${it.badge || ''}`);
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  }
+
+  function syncFilterControlsUI(){
+    document.querySelectorAll('#filterChips .chip').forEach(c => {
+      c.classList.toggle('active', c.dataset.filter === filterState.pilar);
+    });
+    const searchEl = document.getElementById('finSearchInput');
+    if (searchEl && searchEl.value !== filterState.search) searchEl.value = filterState.search;
+    const instBtn = document.getElementById('finInstFilter');
+    if (instBtn){
+      instBtn.classList.toggle('active', filterState.onlyInstallments);
+      instBtn.setAttribute('aria-pressed', filterState.onlyInstallments ? 'true' : 'false');
+    }
+  }
+
+  function resetAllFilters(){
+    filterState.pilar = 'todos';
+    filterState.search = '';
+    filterState.categoria = '';
+    filterState.card = '';
+    filterState.onlyInstallments = false;
+    syncFilterControlsUI();
+    renderAll();
+  }
 
   // ===== PROJECTION ENGINE =====
   function getRuleOccurrenceForMonth(rule, ym){
@@ -151,22 +271,46 @@
     const maxD = daysInMonth(ym);
     const day = Math.min(sd, maxD);
     const dateStr = toDateStr(ty, tm, day);
+    const rawTotal = Math.max(1, Number(rule.parcelaTotal || rule.installments) || 1);
+    const rawAtual = Math.max(1, Number(rule.parcelaAtual) || 1);
     let badge = '';
-    if (rule.freq === 'monthly') badge = 'Fixo';
-    else if (rule.freq === 'installments') badge = `${monthsDiff + 1}/${rule.installments}`;
-    else badge = 'Único';
+    let isInstallment = false;
+    if (rule.freq === 'monthly'){
+      badge = 'Fixo';
+    } else if (rule.freq === 'installments'){
+      const tot = Math.max(2, rawTotal);
+      badge = `${monthsDiff + 1}/${tot}`;
+      isInstallment = true;
+    } else if (rawTotal > 1){
+      badge = `${Math.min(rawTotal, rawAtual)}/${rawTotal}`;
+      isInstallment = true;
+    } else {
+      badge = 'Único';
+    }
 
-    const signed = rule.pilar === 'entrada' ? Math.abs(rule.amount) : -Math.abs(rule.amount);
+    const categoria = String(rule.categoria || '').trim().slice(0, 48);
+    const cardName = rule.pilar === 'cartao' ? String(rule.cardName || '').trim().slice(0, 40) : '';
+
+    const amt = Math.abs(Number(rule.amount) || 0);
+    const signed = rule.pilar === 'cartao'
+      ? 0
+      : (rule.pilar === 'entrada' ? amt : -amt);
+
     return {
       ruleId: rule.id,
       pilar: rule.pilar,
       desc: rule.desc,
-      amount: Math.abs(rule.amount),
+      amount: amt,
       signed,
       day,
       dateStr,
       badge,
-      isDailyAuto: false
+      isInstallment,
+      isDailyAuto: false,
+      categoria,
+      cardName,
+      status: rule.status || '',
+      freq: rule.freq || 'once'
     };
   }
 
@@ -223,6 +367,7 @@
       let sumSaidas = 0;
       let sumEconomias = 0;
       let sumDiarios = 0;
+      let sumCartao = 0;
       const days = [];
 
       for (let d = 1; d <= totalDays; d++){
@@ -236,6 +381,7 @@
           delta += it.signed;
           if (it.pilar === 'entrada') sumEntradas += it.amount;
           else if (it.pilar === 'saida') sumSaidas += it.amount;
+          else if (it.pilar === 'cartao') sumCartao += it.amount;
           else if (it.pilar === 'economia') sumEconomias += it.amount;
           else if (it.pilar === 'diario') sumDiarios += it.amount;
         });
@@ -259,6 +405,7 @@
         sumSaidas: Math.round(sumSaidas * 100) / 100,
         sumEconomias: Math.round(sumEconomias * 100) / 100,
         sumDiarios: Math.round(sumDiarios * 100) / 100,
+        sumCartao: Math.round(sumCartao * 100) / 100,
         days
       };
 
@@ -329,6 +476,9 @@
   function renderDiaTab(monthData){
     const totalOutAll = monthData.sumSaidas + monthData.sumEconomias + monthData.sumDiarios;
     const perf = monthData.closing - monthData.opening;
+    const ccKpiPill = monthData.sumCartao > 0
+      ? `<button type="button" class="kpi-cc-pill" data-quick-pilar="cartao" title="Filtrar compras no cartão de crédito">💳 Cartão: ${formatBRL(monthData.sumCartao)}</button>`
+      : '';
 
     document.getElementById('kpiDia').innerHTML = `
       <div class="kpi">
@@ -348,6 +498,7 @@
         <div class="k-lbl">Saídas &amp; Economias</div>
         <div class="k-val c-red">${formatBRL(totalOutAll)}</div>
         <div class="k-sub">Fixas, diários &amp; aportes</div>
+        ${ccKpiPill}
       </div>
       <div class="kpi">
         <div class="k-lbl">Saldo Previsto no Fim</div>
@@ -356,40 +507,137 @@
       </div>
     `;
 
-    const tbody = document.getElementById('tbodyDias');
-    tbody.innerHTML = monthData.days.map(d => {
+    // Populate dynamic filter selects (categories, cards, installments)
+    const catsMap = new Map();
+    const cardsSet = new Set();
+    let hasInstallmentsInMonth = false;
+    monthData.days.forEach(d => {
+      d.items.forEach(it => {
+        if (!it.isDailyAuto){
+          const cat = getItemCategory(it);
+          const ck = normalizeKey(cat);
+          if (!catsMap.has(ck)) catsMap.set(ck, cat);
+        }
+        if (it.pilar === 'cartao'){
+          cardsSet.add(it.cardName || 'Cartão');
+        }
+        if (it.isInstallment) hasInstallmentsInMonth = true;
+      });
+    });
+
+    const catSel = document.getElementById('finCatFilter');
+    if (catSel){
+      const catNames = Array.from(catsMap.values()).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+      if (filterState.categoria && !catsMap.has(normalizeKey(filterState.categoria))){
+        catNames.unshift(filterState.categoria);
+      }
+      catSel.innerHTML = `<option value="">Todas categorias</option>` +
+        catNames.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+      catSel.value = filterState.categoria;
+    }
+
+    const cardSel = document.getElementById('finCardFilter');
+    if (cardSel){
+      const cardNames = Array.from(cardsSet).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+      if (filterState.card && !cardsSet.has(filterState.card)){
+        cardNames.unshift(filterState.card);
+      }
+      cardSel.hidden = cardNames.length === 0 && !filterState.card;
+      cardSel.innerHTML = `<option value="">Todos os cartões</option>` +
+        cardNames.map(c => `<option value="${escapeHtml(c)}">💳 ${escapeHtml(c)}</option>`).join('');
+      cardSel.value = filterState.card;
+    }
+
+    const instBtn = document.getElementById('finInstFilter');
+    if (instBtn){
+      instBtn.hidden = !hasInstallmentsInMonth && !filterState.onlyInstallments;
+    }
+    syncFilterControlsUI();
+
+    const filtering = hasActiveFilters();
+    let matchedItemsCount = 0;
+    let matchedItemsTotal = 0;
+    const rowsHtml = [];
+
+    monthData.days.forEach(d => {
       const isToday = d.dateStr === TODAY_STR;
       const isSelected = d.dateStr === selectedDateStr;
-      const visibleItems = activeFilter === 'todos'
-        ? d.items
-        : d.items.filter(it => it.pilar === activeFilter);
+      const visibleItems = filtering ? d.items.filter(matchesFilters) : d.items;
+
+      if (filtering && !visibleItems.length) return;
+
+      visibleItems.forEach(it => {
+        matchedItemsCount++;
+        matchedItemsTotal = round2(matchedItemsTotal + it.amount);
+      });
 
       let lancHtml = '';
       if (!visibleItems.length){
         lancHtml = `<span class="empty-dash">—</span>`;
       } else {
         lancHtml = visibleItems.map(it => {
+          const isCartao = it.pilar === 'cartao';
+          const catLabel = getItemCategory(it);
+          const showCatPill = !it.isDailyAuto && catLabel && catLabel !== 'Outros';
+          const catPillHtml = showCatPill
+            ? `<button type="button" class="cat-pill" data-filter-cat="${escapeHtml(catLabel)}" title="Filtrar categoria ${escapeHtml(catLabel)}">${escapeHtml(catLabel)}</button>`
+            : '';
+
+          if (isCartao){
+            const brand = resolveCardBrand(it.cardName);
+            const cardDisplay = it.cardName || 'Cartão';
+            const tagHtml = it.isInstallment
+              ? `<span class="lanc-tag inst-badge">${escapeHtml(it.badge)}</span>`
+              : (it.badge === 'Fixo'
+                ? `<span class="lanc-tag">${escapeHtml(it.badge)}</span>`
+                : `<span class="lanc-tag is-once">${escapeHtml(it.badge)}</span>`);
+            return `
+              <div class="lanc-item is-cartao" data-card-brand="${escapeHtml(brand)}">
+                <div class="lanc-head">
+                  <span class="cc-icon" aria-hidden="true">💳</span>
+                  <span class="lanc-title">${escapeHtml(it.desc)}</span>
+                </div>
+                <div class="lanc-meta-row">
+                  <div class="lanc-pills">
+                    <button type="button" class="card-pill cc-pill" data-card-brand="${escapeHtml(brand)}" data-filter-card="${escapeHtml(cardDisplay)}" title="Filtrar por cartão ${escapeHtml(cardDisplay)}">💳 ${escapeHtml(cardDisplay)}</button>
+                    ${tagHtml}
+                    ${catPillHtml}
+                  </div>
+                  <span class="lanc-val c-cc">${formatBRL(it.amount)}</span>
+                </div>
+              </div>
+            `;
+          }
+
           const valCls = it.signed >= 0 ? 'c-green' : (it.pilar === 'economia' ? 'c-amber' : (it.pilar === 'diario' ? 'c-purple' : 'c-red'));
           const safePilar = ['entrada', 'saida', 'economia', 'diario'].includes(it.pilar) ? it.pilar : 'saida';
+          const tagCls = it.isInstallment ? 'lanc-tag inst-badge' : (it.badge === 'Único' ? 'lanc-tag is-once' : 'lanc-tag');
           return `
             <div class="lanc-item">
-              <span class="dot dot-${escapeHtml(safePilar)}"></span>
-              <span class="lanc-title">${escapeHtml(it.desc)}</span>
-              <span class="lanc-tag">${escapeHtml(it.badge)}</span>
-              <span class="lanc-val ${valCls}">${it.signed >= 0 ? '+' : '-'}${formatBRL(it.amount)}</span>
+              <div class="lanc-head">
+                <span class="dot dot-${escapeHtml(safePilar)}"></span>
+                <span class="lanc-title">${escapeHtml(it.desc)}</span>
+              </div>
+              <div class="lanc-meta-row">
+                <div class="lanc-pills">
+                  <span class="${tagCls}">${escapeHtml(it.badge)}</span>
+                  ${catPillHtml}
+                </div>
+                <span class="lanc-val ${valCls}">${it.signed >= 0 ? '+' : '-'}${formatBRL(it.amount)}</span>
+              </div>
             </div>
           `;
         }).join('');
       }
 
-      const dayDelta = activeFilter === 'todos'
-        ? d.delta
-        : visibleItems.reduce((acc, it) => acc + it.signed, 0);
+      const dayDelta = filtering
+        ? visibleItems.reduce((acc, it) => acc + it.signed, 0)
+        : d.delta;
 
       const varCls = dayDelta > 0 ? 'c-green' : (dayDelta < 0 ? 'c-red' : 'empty-dash');
       const salCls = d.balance < 0 ? 'sal-neg' : (d.delta > 0 ? 'sal-boost' : 'sal-pos');
 
-      return `
+      rowsHtml.push(`
         <tr data-date="${d.dateStr}" class="${isToday ? 'today-row' : ''} ${isSelected ? 'selected-row' : ''}">
           <td class="td-dia">
             <div><span class="d-num">${String(d.day).padStart(2,'0')}</span><span class="d-wk">${d.wk}</span></div>
@@ -399,10 +647,149 @@
           <td class="td-var ${varCls}">${formatSignedBRL(dayDelta)}</td>
           <td class="td-sal ${salCls}">${formatBRL(d.balance)}</td>
         </tr>
-      `;
-    }).join('');
+      `);
+    });
 
+    // Active filter strip
+    const stripEl = document.getElementById('activeFilterStrip');
+    if (stripEl){
+      if (!filtering){
+        stripEl.hidden = true;
+        stripEl.innerHTML = '';
+      } else {
+        const pilarNames = { entrada: 'Entradas', saida: 'Saídas', cartao: '💳 Cartão', economia: 'Economias', diario: 'Diários' };
+        const pills = [];
+        if (filterState.pilar !== 'todos'){
+          pills.push(`<button type="button" class="af-pill" data-clear-filter="pilar">${escapeHtml(pilarNames[filterState.pilar] || filterState.pilar)} &times;</button>`);
+        }
+        if (filterState.search.trim()){
+          pills.push(`<button type="button" class="af-pill" data-clear-filter="search">Busca: "${escapeHtml(filterState.search.trim())}" &times;</button>`);
+        }
+        if (filterState.categoria){
+          pills.push(`<button type="button" class="af-pill" data-clear-filter="categoria">Cat.: ${escapeHtml(filterState.categoria)} &times;</button>`);
+        }
+        if (filterState.card){
+          pills.push(`<button type="button" class="af-pill" data-clear-filter="card">💳 ${escapeHtml(filterState.card)} &times;</button>`);
+        }
+        if (filterState.onlyInstallments){
+          pills.push(`<button type="button" class="af-pill" data-clear-filter="installments">Parcelados &times;</button>`);
+        }
+        stripEl.hidden = false;
+        stripEl.innerHTML = `
+          <span class="af-summary">Mostrando ${matchedItemsCount} lançamento${matchedItemsCount === 1 ? '' : 's'} &middot; Total: ${formatBRL(matchedItemsTotal)}</span>
+          <div class="af-pills">
+            ${pills.join('')}
+            <button type="button" class="btn btn-sm" id="btnClearAllFilters" data-clear-all-filters="1">Limpar filtros</button>
+          </div>
+        `;
+      }
+    }
+
+    const tbody = document.getElementById('tbodyDias');
+    if (filtering && !rowsHtml.length){
+      tbody.innerHTML = `
+        <tr class="empty-filter-row">
+          <td colspan="4">
+            <div style="margin-bottom:8px;font-weight:600">Nenhum lançamento encontrado para os filtros ativos neste mês.</div>
+            <button type="button" class="btn btn-brand btn-sm" data-clear-all-filters="1">Limpar filtros</button>
+          </td>
+        </tr>
+      `;
+    } else {
+      tbody.innerHTML = rowsHtml.join('');
+    }
+
+    renderCatSpendCard(monthData);
     renderDesktopInspector(monthData);
+  }
+
+  function renderCatSpendCard(monthData){
+    const el = document.getElementById('catSpendCard');
+    if (!el) return;
+
+    const hasCartao = monthData.sumCartao > 0;
+    if (!hasCartao && catScope === 'cartao') catScope = 'todos';
+
+    const grouped = new Map();
+    let excludedInvCount = 0;
+    let excludedInvSum = 0;
+
+    monthData.days.forEach(d => {
+      d.items.forEach(it => {
+        if (it.isDailyAuto || it.pilar === 'entrada' || it.pilar === 'economia') return;
+        if (catScope === 'conta' && it.pilar === 'cartao') return;
+        if (catScope === 'cartao' && it.pilar !== 'cartao') return;
+        if (catScope === 'todos' && hasCartao && isInvoicePaymentItem(it)){
+          excludedInvCount++;
+          excludedInvSum += it.amount;
+          return;
+        }
+        const cat = getItemCategory(it);
+        const key = normalizeKey(cat);
+        const cur = grouped.get(key) || { cat, total: 0, count: 0 };
+        cur.total = round2(cur.total + it.amount);
+        cur.count++;
+        grouped.set(key, cur);
+      });
+    });
+
+    const entries = Array.from(grouped.values()).sort((a, b) => b.total - a.total);
+    const grandTotal = round2(entries.reduce((acc, e) => acc + e.total, 0));
+    const shown = catExpanded ? entries : entries.slice(0, 6);
+    const activeCatKey = normalizeKey(filterState.categoria);
+
+    const scopeHtml = `
+      <div class="cat-scope-tabs" role="tablist" aria-label="Escopo de gastos por categoria">
+        <button type="button" class="cat-scope-btn ${catScope === 'todos' ? 'active' : ''}" data-cat-scope="todos">Todos</button>
+        <button type="button" class="cat-scope-btn ${catScope === 'conta' ? 'active' : ''}" data-cat-scope="conta">Conta</button>
+        ${hasCartao ? `<button type="button" class="cat-scope-btn ${catScope === 'cartao' ? 'active' : ''}" data-cat-scope="cartao">💳 Cartão</button>` : ''}
+      </div>
+    `;
+
+    let barsHtml = '';
+    if (!entries.length){
+      barsHtml = `<p style="font-size:12px;color:var(--muted);margin:6px 0 2px">Sem gastos categorizados neste recorte.</p>`;
+    } else {
+      barsHtml = `<div class="cat-bars">` + shown.map(entry => {
+        const pct = grandTotal > 0 ? Math.round((entry.total / grandTotal) * 100) : 0;
+        const barW = grandTotal > 0 ? Math.max(4, Math.round((entry.total / grandTotal) * 100)) : 0;
+        const isActive = Boolean(activeCatKey && normalizeKey(entry.cat) === activeCatKey);
+        const isDimmed = Boolean(activeCatKey && !isActive);
+        return `
+          <button type="button" class="cat-bar-row ${isActive ? 'is-active' : ''} ${isDimmed ? 'is-dimmed' : ''}" data-cat-widget-select="${escapeHtml(entry.cat)}" title="Filtrar por ${escapeHtml(entry.cat)}">
+            <div class="cat-bar-top">
+              <span class="cat-bar-name">${escapeHtml(entry.cat)}</span>
+              <span class="cat-bar-val"><span class="cat-bar-pct">${pct}%</span>${formatBRL(entry.total)}</span>
+            </div>
+            <div class="cat-bar-track"><div class="cat-bar-fill" style="width:${barW}%"></div></div>
+          </button>
+        `;
+      }).join('') + `</div>`;
+    }
+
+    const moreBtnHtml = entries.length > 6
+      ? `<button type="button" class="cat-more-btn" data-toggle-cat-more="1">${catExpanded ? 'Mostrar menos' : `Ver todas (${entries.length})`}</button>`
+      : '';
+
+    const antiDupHtml = excludedInvCount > 0
+      ? `<div class="cat-anti-dup-note">⇄ ${excludedInvCount} pag. de fatura (${formatBRL(excludedInvSum)}) fora das categorias p/ evitar dupla contagem</div>`
+      : '';
+
+    el.innerHTML = `
+      <div class="cat-head">
+        <div class="cat-head-title">
+          <span>Gastos por Categoria</span>
+          <span class="cat-total-badge">${formatBRL(grandTotal)}</span>
+        </div>
+        <button type="button" class="cat-collapse-btn" data-toggle-cat-collapse="1" aria-expanded="${catMobileCollapsed ? 'false' : 'true'}">${catMobileCollapsed ? 'Expandir ▾' : 'Recolher ▴'}</button>
+      </div>
+      <div class="cat-spend-body"${catMobileCollapsed ? ' hidden' : ''}>
+        ${scopeHtml}
+        ${barsHtml}
+        ${moreBtnHtml}
+        ${antiDupHtml}
+      </div>
+    `;
   }
 
   function buildDayDetailHtml(dayObj){
@@ -416,18 +803,41 @@
       itemsHtml = `<p style="font-size:13px;color:var(--muted);margin:10px 0">Nenhum lançamento previsto para este dia.</p>`;
     } else {
       itemsHtml = `<div class="insp-list">` + dayObj.items.map(it => {
-        const valCls = it.signed >= 0 ? 'c-green' : 'c-red';
-        const safePilar = ['entrada', 'saida', 'economia', 'diario'].includes(it.pilar) ? it.pilar : 'saida';
+        const isCartao = it.pilar === 'cartao';
         const safeDate = escapeHtml(dayObj.dateStr);
         const safeRuleId = escapeHtml(it.ruleId);
         const actionBtn = it.isDailyAuto
           ? `<button class="btn btn-edit btn-sm" data-edit-daily-budget="1">Editar</button><button class="btn btn-sm" data-toggle-daily="${safeDate}">Pausar hoje</button><button class="btn btn-red btn-sm" data-del-daily-budget="1">Excluir</button>`
           : `<button class="btn btn-edit btn-sm" data-edit-rule="${safeRuleId}" data-occ-date="${safeDate}">Editar</button><button class="btn btn-red btn-sm" data-del-rule="${safeRuleId}" data-occ-date="${safeDate}">Excluir</button>`;
+
+        if (isCartao){
+          const brand = resolveCardBrand(it.cardName);
+          const cardDisplay = it.cardName || 'Cartão';
+          const catDisplay = getItemCategory(it);
+          return `
+            <div class="insp-item is-cartao" data-card-brand="${escapeHtml(brand)}">
+              <div class="insp-info">
+                <div class="insp-name"><span class="cc-icon" style="margin-right:5px" aria-hidden="true">💳</span>${escapeHtml(it.desc)}</div>
+                <div class="insp-meta">
+                  <span class="card-pill cc-pill" data-card-brand="${escapeHtml(brand)}" style="margin-right:4px">💳 ${escapeHtml(cardDisplay)}</span>
+                  ${escapeHtml(it.badge)}${catDisplay ? ' &bull; ' + escapeHtml(catDisplay) : ''} &bull;
+                  <strong class="c-cc">${formatBRL(it.amount)}</strong>
+                  <span>&bull; Não altera saldo</span>
+                </div>
+              </div>
+              <div class="insp-acts">${actionBtn}</div>
+            </div>
+          `;
+        }
+
+        const valCls = it.signed >= 0 ? 'c-green' : (it.pilar === 'economia' ? 'c-amber' : (it.pilar === 'diario' ? 'c-purple' : 'c-red'));
+        const safePilar = ['entrada', 'saida', 'economia', 'diario'].includes(it.pilar) ? it.pilar : 'saida';
+        const catDisplay = !it.isDailyAuto ? getItemCategory(it) : '';
         return `
           <div class="insp-item">
             <div class="insp-info">
               <div class="insp-name"><span class="dot dot-${escapeHtml(safePilar)}" style="margin-right:5px"></span>${escapeHtml(it.desc)}</div>
-              <div class="insp-meta">${escapeHtml(it.badge)} &bull; <strong class="${valCls}">${formatSignedBRL(it.signed)}</strong></div>
+              <div class="insp-meta">${escapeHtml(it.badge)}${catDisplay && catDisplay !== 'Outros' ? ' &bull; ' + escapeHtml(catDisplay) : ''} &bull; <strong class="${valCls}">${formatSignedBRL(it.signed)}</strong></div>
             </div>
             <div class="insp-acts">${actionBtn}</div>
           </div>
@@ -503,7 +913,11 @@
       <div class="kpi"><div class="k-lbl">Saldo Previsto no Fim</div><div class="k-val ${mData.closing >= 0 ? 'c-green' : 'c-red'}">${formatBRL(mData.closing)}</div></div>
       <div class="kpi"><div class="k-lbl">Performance do Mês</div><div class="k-val ${perf >= 0 ? 'c-green' : 'c-red'}">${formatSignedBRL(perf)}</div></div>
       <div class="kpi"><div class="k-lbl">Economizado no Mês</div><div class="k-val c-amber">${formatBRL(mData.sumEconomias)}</div></div>
-      <div class="kpi"><div class="k-lbl">Custo de Vida Total</div><div class="k-val c-red">${formatBRL(custoVida)}</div></div>
+      <div class="kpi">
+        <div class="k-lbl">Custo de Vida Total</div>
+        <div class="k-val c-red">${formatBRL(custoVida)}</div>
+        ${mData.sumCartao > 0 ? `<div class="k-sub c-cc">💳 Cartão no mês: ${formatBRL(mData.sumCartao)}</div>` : ''}
+      </div>
       <div class="kpi"><div class="k-lbl">Diário Médio</div><div class="k-val c-purple">${formatBRL(diarioMedio)}/dia</div></div>
     `;
 
@@ -645,15 +1059,18 @@
     listEl.innerHTML = dailyRow + recRules.map(r => {
       const safeInst = Math.max(1, parseInt(r.installments, 10) || 1);
       const freqLbl = r.freq === 'monthly' ? 'Mensal fixo' : `Parcelado em ${safeInst}x`;
-      const valCls = r.pilar === 'entrada' ? 'c-green' : 'c-red';
-      const safePilar = ['entrada', 'saida', 'economia', 'diario'].includes(r.pilar) ? r.pilar : 'saida';
+      const isCartao = r.pilar === 'cartao';
+      const valCls = isCartao ? 'c-cc' : (r.pilar === 'entrada' ? 'c-green' : 'c-red');
+      const safePilar = ['entrada', 'saida', 'cartao', 'economia', 'diario'].includes(r.pilar) ? r.pilar : 'saida';
       const safeId = escapeHtml(r.id);
       const safeStart = escapeHtml(String(r.startDate || '').split('-').reverse().join('/'));
+      const cardName = isCartao ? String(r.cardName || '').trim().slice(0, 40) : '';
+      const brand = isCartao ? resolveCardBrand(cardName) : 'default';
       return `
-        <div class="insp-item">
+        <div class="insp-item ${isCartao ? 'is-cartao' : ''}"${isCartao ? ` data-card-brand="${escapeHtml(brand)}"` : ''}>
           <div class="insp-info">
-            <div class="insp-name"><span class="dot dot-${escapeHtml(safePilar)}" style="margin-right:5px"></span>${escapeHtml(r.desc)}</div>
-            <div class="insp-meta">${escapeHtml(freqLbl)} &bull; Início: ${safeStart} &bull; <strong class="${valCls}">${formatBRL(r.amount)}</strong></div>
+            <div class="insp-name">${isCartao ? '<span class="cc-icon" style="margin-right:5px">💳</span>' : `<span class="dot dot-${escapeHtml(safePilar)}" style="margin-right:5px"></span>`}${escapeHtml(r.desc)}</div>
+            <div class="insp-meta">${isCartao && cardName ? `💳 ${escapeHtml(cardName)} &bull; ` : ''}${escapeHtml(freqLbl)} &bull; Início: ${safeStart} &bull; <strong class="${valCls}">${formatBRL(r.amount)}</strong></div>
           </div>
           <div class="insp-acts">
             <button class="btn btn-edit btn-sm" data-edit-rule-full="${safeId}">Editar</button>
@@ -784,13 +1201,46 @@
     cxSel.value = selectedId || '';
   }
 
+  function populateCategoryAndCardLists(){
+    const catListEl = document.getElementById('finCatList');
+    if (catListEl){
+      const cats = new Set(DEFAULT_CATEGORIES);
+      (state.rules || []).forEach(r => {
+        if (!r) return;
+        const cat = String(r.categoria || '').trim();
+        if (cat) cats.add(cat);
+      });
+      catListEl.innerHTML = Array.from(cats)
+        .sort((a, b) => a.localeCompare(b, 'pt-BR'))
+        .map(c => `<option value="${escapeHtml(c)}"></option>`)
+        .join('');
+    }
+    const cardListEl = document.getElementById('finCardList');
+    if (cardListEl){
+      const cards = new Set(['Nubank', 'Itaú', 'Mercado Pago', 'Porto Bank', 'Inter', 'Santander', 'Bradesco', 'Banco do Brasil', 'C6 Bank', 'BTG Pactual', 'XP', 'Caixa']);
+      (state.rules || []).forEach(r => {
+        if (!r || r.pilar !== 'cartao') return;
+        const cn = String(r.cardName || '').trim();
+        if (cn) cards.add(cn);
+      });
+      cardListEl.innerHTML = Array.from(cards)
+        .sort((a, b) => a.localeCompare(b, 'pt-BR'))
+        .map(c => `<option value="${escapeHtml(c)}"></option>`)
+        .join('');
+    }
+  }
+
   function openLaunchModal(prefillDate, prefillPilar, ruleToEdit){
     editingRuleId = ruleToEdit ? ruleToEdit.id : null;
     modalPilar = ruleToEdit ? (ruleToEdit.pilar || 'saida') : (prefillPilar || 'saida');
+    populateCategoryAndCardLists();
     updatePilarButtons();
 
     const titleEl = document.getElementById('modalLaunchTitle');
     const confirmEl = document.getElementById('btnConfirmLaunch');
+    const catEl = document.getElementById('fCategoria');
+    const cardEl = document.getElementById('fCardName');
+
     if (ruleToEdit){
       if (titleEl) titleEl.textContent = 'Editar Lançamento';
       if (confirmEl) confirmEl.textContent = 'Salvar Alterações';
@@ -802,6 +1252,8 @@
       document.getElementById('fInstallments').value = Math.max(2, Number(ruleToEdit.installments) || 6);
       document.getElementById('fgInstallments').style.display = freq === 'installments' ? 'block' : 'none';
       populateCaixinhaSelect(ruleToEdit.caixinhaId || '');
+      if (catEl) catEl.value = String(ruleToEdit.categoria || '').trim();
+      if (cardEl) cardEl.value = ruleToEdit.pilar === 'cartao' ? String(ruleToEdit.cardName || '').trim() : '';
     } else {
       if (titleEl) titleEl.textContent = 'Novo Lançamento & Simulador';
       if (confirmEl) confirmEl.textContent = 'Confirmar Lançamento';
@@ -812,9 +1264,13 @@
       document.getElementById('fInstallments').value = 6;
       document.getElementById('fgInstallments').style.display = 'none';
       populateCaixinhaSelect('');
+      if (catEl) catEl.value = '';
+      if (cardEl) cardEl.value = '';
     }
 
     document.getElementById('fgCaixinhaLink').style.display = modalPilar === 'economia' ? 'block' : 'none';
+    const fgCard = document.getElementById('fgCardName');
+    if (fgCard) fgCard.style.display = modalPilar === 'cartao' ? 'block' : 'none';
 
     updateImpactSimulation();
     document.getElementById('modalLaunch').classList.add('open');
@@ -826,6 +1282,8 @@
       btn.setAttribute('data-active', btn.dataset.p === modalPilar ? 'true' : 'false');
     });
     document.getElementById('fgCaixinhaLink').style.display = modalPilar === 'economia' ? 'block' : 'none';
+    const fgCard = document.getElementById('fgCardName');
+    if (fgCard) fgCard.style.display = modalPilar === 'cartao' ? 'block' : 'none';
   }
 
   function updateImpactSimulation(){
@@ -886,6 +1344,11 @@
     });
 
     const alertBox = document.getElementById('simAlertBox');
+    if (modalPilar === 'cartao'){
+      alertBox.className = 'sim-alert info';
+      alertBox.textContent = '💳 Compra no Cartão de Crédito: registrada para controle de gastos e categorias sem alterar o saldo da conta corrente (evita dupla contagem com o pagamento da fatura).';
+      return;
+    }
     if (firstNegDay){
       const fmtD = firstNegDay.dateStr.split('-').reverse().join('/');
       alertBox.className = 'sim-alert warn';
@@ -900,14 +1363,21 @@
     const desc = document.getElementById('fDesc').value.trim() || ({
       entrada: 'Entrada extra',
       saida: 'Despesa prevista',
+      cartao: 'Compra no cartão',
       economia: 'Aporte em economia',
       diario: 'Gasto diário extra'
     }[modalPilar]);
     const amount = parseBRLInput(document.getElementById('fVal').value);
     const startDate = document.getElementById('fDate').value || TODAY_STR;
     const freq = document.getElementById('fFreq').value;
-    const installments = Math.max(2, Number(document.getElementById('fInstallments').value) || 2);
+    const installments = freq === 'installments'
+      ? Math.max(2, Number(document.getElementById('fInstallments').value) || 2)
+      : 1;
     const caixinhaId = modalPilar === 'economia' ? document.getElementById('fCaixinhaId').value : '';
+    const catEl = document.getElementById('fCategoria');
+    const cardEl = document.getElementById('fCardName');
+    const categoria = catEl ? catEl.value.trim().slice(0, 48) : '';
+    const cardName = modalPilar === 'cartao' && cardEl ? cardEl.value.trim().slice(0, 40) : '';
 
     if (amount <= 0){
       document.getElementById('fVal').focus();
@@ -917,6 +1387,16 @@
     const existingIdx = editingRuleId ? state.rules.findIndex(r => r.id === editingRuleId) : -1;
     if (existingIdx >= 0){
       const prevRule = state.rules[existingIdx];
+      const keepCardParcel = prevRule.freq === 'once' && freq === 'once' && Number(prevRule.parcelaTotal) > 1;
+      const nextInstallments = freq === 'installments'
+        ? installments
+        : (keepCardParcel ? Number(prevRule.parcelaTotal) : 1);
+      const nextParcelaTotal = freq === 'installments'
+        ? installments
+        : (keepCardParcel ? Number(prevRule.parcelaTotal) : 1);
+      const nextParcelaAtual = keepCardParcel
+        ? Math.min(nextParcelaTotal, Math.max(1, Number(prevRule.parcelaAtual) || 1))
+        : 1;
       state.rules[existingIdx] = {
         ...prevRule,
         id: prevRule.id,
@@ -925,8 +1405,12 @@
         amount,
         startDate,
         freq,
-        installments,
-        caixinhaId
+        installments: nextInstallments,
+        parcelaTotal: nextParcelaTotal,
+        parcelaAtual: nextParcelaAtual,
+        caixinhaId,
+        categoria,
+        cardName
       };
     } else {
       state.rules.push({
@@ -937,7 +1421,9 @@
         startDate,
         freq,
         installments,
-        caixinhaId
+        caixinhaId,
+        categoria,
+        cardName
       });
 
       if (caixinhaId){
@@ -1054,17 +1540,137 @@
     if (!mpList.hidden && !e.target.closest('.mp')) closeMonthPicker(false);
   });
 
-  // Filter chips
+  // Filter chips & smart filter controls
   document.getElementById('filterChips').addEventListener('click', (e) => {
     const chip = e.target.closest('.chip');
     if (!chip) return;
-    activeFilter = chip.dataset.filter;
-    document.querySelectorAll('#filterChips .chip').forEach(c => c.classList.toggle('active', c === chip));
+    filterState.pilar = chip.dataset.filter || 'todos';
+    if (filterState.pilar !== 'todos' && filterState.pilar !== 'cartao'){
+      filterState.card = '';
+    }
+    syncFilterControlsUI();
     renderAll();
   });
 
-  // Click on day row
+  const finSearchEl = document.getElementById('finSearchInput');
+  if (finSearchEl){
+    finSearchEl.addEventListener('input', () => {
+      filterState.search = finSearchEl.value || '';
+      renderAll();
+    });
+  }
+  const finCatSelEl = document.getElementById('finCatFilter');
+  if (finCatSelEl){
+    finCatSelEl.addEventListener('change', () => {
+      filterState.categoria = finCatSelEl.value || '';
+      renderAll();
+    });
+  }
+  const finCardSelEl = document.getElementById('finCardFilter');
+  if (finCardSelEl){
+    finCardSelEl.addEventListener('change', () => {
+      filterState.card = finCardSelEl.value || '';
+      if (filterState.card && filterState.pilar !== 'todos' && filterState.pilar !== 'cartao'){
+        filterState.pilar = 'todos';
+      }
+      syncFilterControlsUI();
+      renderAll();
+    });
+  }
+  const finInstBtnEl = document.getElementById('finInstFilter');
+  if (finInstBtnEl){
+    finInstBtnEl.addEventListener('click', () => {
+      filterState.onlyInstallments = !filterState.onlyInstallments;
+      syncFilterControlsUI();
+      renderAll();
+    });
+  }
+
+  const activeStripEl = document.getElementById('activeFilterStrip');
+  if (activeStripEl){
+    activeStripEl.addEventListener('click', (e) => {
+      const clearOne = e.target.closest('[data-clear-filter]');
+      if (clearOne){
+        const key = clearOne.dataset.clearFilter;
+        if (key === 'pilar') filterState.pilar = 'todos';
+        else if (key === 'search') filterState.search = '';
+        else if (key === 'categoria') filterState.categoria = '';
+        else if (key === 'card') filterState.card = '';
+        else if (key === 'installments') filterState.onlyInstallments = false;
+        syncFilterControlsUI();
+        renderAll();
+        return;
+      }
+      if (e.target.closest('[data-clear-all-filters]')){
+        resetAllFilters();
+      }
+    });
+  }
+
+  const catSpendCardEl = document.getElementById('catSpendCard');
+  if (catSpendCardEl){
+    catSpendCardEl.addEventListener('click', (e) => {
+      const collapseBtn = e.target.closest('[data-toggle-cat-collapse]');
+      if (collapseBtn){
+        catMobileCollapsed = !catMobileCollapsed;
+        renderAll();
+        return;
+      }
+      const scopeBtn = e.target.closest('[data-cat-scope]');
+      if (scopeBtn){
+        catScope = scopeBtn.dataset.catScope || 'todos';
+        renderAll();
+        return;
+      }
+      const moreBtn = e.target.closest('[data-toggle-cat-more]');
+      if (moreBtn){
+        catExpanded = !catExpanded;
+        renderAll();
+        return;
+      }
+      const barBtn = e.target.closest('[data-cat-widget-select]');
+      if (barBtn){
+        const chosen = barBtn.dataset.catWidgetSelect || '';
+        const togglingOff = normalizeKey(filterState.categoria) === normalizeKey(chosen);
+        filterState.categoria = togglingOff ? '' : chosen;
+        if (!togglingOff && (filterState.pilar === 'entrada' || filterState.pilar === 'economia')){
+          filterState.pilar = catScope === 'cartao' ? 'cartao' : 'todos';
+          syncFilterControlsUI();
+        }
+        renderAll();
+      }
+    });
+  }
+
+  // Click on day row (or clickable category/card pills inside row)
   document.getElementById('tbodyDias').addEventListener('click', (e) => {
+    const clearBtn = e.target.closest('[data-clear-all-filters]');
+    if (clearBtn){
+      e.stopPropagation();
+      resetAllFilters();
+      return;
+    }
+    const cardPill = e.target.closest('[data-filter-card]');
+    if (cardPill){
+      e.stopPropagation();
+      const targetCard = cardPill.dataset.filterCard || '';
+      filterState.card = filterState.card === targetCard ? '' : targetCard;
+      if (filterState.card && filterState.pilar !== 'todos' && filterState.pilar !== 'cartao'){
+        filterState.pilar = 'todos';
+        syncFilterControlsUI();
+      }
+      renderAll();
+      return;
+    }
+    const catPill = e.target.closest('[data-filter-cat]');
+    if (catPill){
+      e.stopPropagation();
+      const targetCat = catPill.dataset.filterCat || '';
+      filterState.categoria = normalizeKey(filterState.categoria) === normalizeKey(targetCat) ? '' : targetCat;
+      renderAll();
+      return;
+    }
+
     const tr = e.target.closest('tr[data-date]');
     if (!tr) return;
     selectedDateStr = tr.dataset.date;
@@ -1088,6 +1694,15 @@
     const closeBtn = e.target.closest('[data-close]');
     if (closeBtn){
       document.getElementById(closeBtn.dataset.close).classList.remove('open');
+      return;
+    }
+
+    const quickPilarBtn = e.target.closest('[data-quick-pilar]');
+    if (quickPilarBtn){
+      const qp = quickPilarBtn.dataset.quickPilar || 'todos';
+      filterState.pilar = filterState.pilar === qp ? 'todos' : qp;
+      syncFilterControlsUI();
+      renderAll();
       return;
     }
 
@@ -1428,7 +2043,20 @@ const SCHEMA = {
     "status",
     "caixinha_id",
     "categoria",
-    "criado_em"
+    "criado_em",
+    "cartao"
+  ],
+  FIN_Cartoes: [
+    "cartao_id",
+    "nome",
+    "emissor",
+    "final",
+    "fatura_atual",
+    "limite_total",
+    "limite_disponivel",
+    "fechamento",
+    "vencimento",
+    "atualizado_em"
   ],
   FIN_Economias: [
     "caixinha_id",
@@ -1513,13 +2141,14 @@ function readSheetObjects(ss, tableName, dateCols) {
   const sh = ss.getSheetByName(tableName);
   const headers = SCHEMA[tableName];
   if (!sh || sh.getLastRow() <= 1) return [];
-  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, headers.length).getValues();
+  const numCols = Math.min(headers.length, Math.max(1, sh.getLastColumn()));
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, numCols).getValues();
   return rows
     .filter(r => r.some(cell => cell !== "" && cell !== null && cell !== undefined))
     .map(r => {
       const obj = {};
       headers.forEach((h, idx) => {
-        const v = r[idx];
+        const v = idx < numCols ? r[idx] : "";
         if (dateCols && dateCols.indexOf(h) !== -1) {
           obj[h] = formatDateCell(v);
         } else if (typeof v === "string") {
@@ -1553,11 +2182,13 @@ function doGet(e) {
     }
     const ss = setupDatabase();
     const lancamentos = readSheetObjects(ss, "FIN_Lancamentos", ["data", "criado_em"]);
+    const cartoes = readSheetObjects(ss, "FIN_Cartoes", ["fechamento", "vencimento", "atualizado_em"]);
     const economias = readSheetObjects(ss, "FIN_Economias", ["criado_em"]);
     const fechamentos = readSheetObjects(ss, "FIN_Fechamento_Mensal", ["competencia"]);
     return jsonOut({
       status: "success",
       lancamentos: lancamentos,
+      cartoes: cartoes,
       economias: economias,
       fechamentos: fechamentos
     });
@@ -1582,7 +2213,7 @@ function doPost(e) {
     if (body.action === "sync_all") {
       const lancRows = (Array.isArray(body.lancamentos) ? body.lancamentos : []).map(it => [
         sanitizeCellText(it.id),
-        String(it.data || ""),
+        sanitizeCellText(it.data),
         sanitizeCellText(it.descricao),
         sanitizeCellText(it.tipo),
         sanitizeCellText(it.recorrencia),
@@ -1592,14 +2223,36 @@ function doPost(e) {
         sanitizeCellText(it.status),
         sanitizeCellText(it.caixinha_id),
         sanitizeCellText(it.categoria),
-        String(it.criado_em || "")
+        sanitizeCellText(it.criado_em),
+        sanitizeCellText(it.cartao || "")
       ]);
       replaceTable(ss, "FIN_Lancamentos", lancRows, (sh, n) => {
         sh.getRange(2, 1, n, 1).setNumberFormat("@");
         sh.getRange(2, 2, n, 1).setNumberFormat("yyyy-mm-dd");
         sh.getRange(2, 6, n, 2).setNumberFormat("0");
         sh.getRange(2, 8, n, 1).setNumberFormat("R$ #,##0.00");
+        sh.getRange(2, 13, n, 1).setNumberFormat("@");
       });
+
+      if (Array.isArray(body.cartoes)) {
+        const cartoesRows = body.cartoes.map(cc => [
+          sanitizeCellText(cc.cartao_id),
+          sanitizeCellText(cc.nome),
+          sanitizeCellText(cc.emissor),
+          sanitizeCellText(cc.final),
+          Number(cc.fatura_atual) || 0,
+          Number(cc.limite_total) || 0,
+          Number(cc.limite_disponivel) || 0,
+          sanitizeCellText(cc.fechamento),
+          sanitizeCellText(cc.vencimento),
+          sanitizeCellText(cc.atualizado_em)
+        ]);
+        replaceTable(ss, "FIN_Cartoes", cartoesRows, (sh, n) => {
+          sh.getRange(2, 1, n, 1).setNumberFormat("@");
+          sh.getRange(2, 4, n, 1).setNumberFormat("@");
+          sh.getRange(2, 5, n, 3).setNumberFormat("R$ #,##0.00");
+        });
+      }
 
       const econRows = (Array.isArray(body.economias) ? body.economias : []).map(cx => [
         sanitizeCellText(cx.caixinha_id),
@@ -1608,7 +2261,7 @@ function doPost(e) {
         Number(cx.meta_valor) || 0,
         sanitizeCellText(cx.cor || "#e8a317"),
         cx.ativa !== false,
-        String(cx.criado_em || "")
+        sanitizeCellText(cx.criado_em)
       ]);
       replaceTable(ss, "FIN_Economias", econRows, (sh, n) => {
         sh.getRange(2, 1, n, 1).setNumberFormat("@");
@@ -1616,7 +2269,7 @@ function doPost(e) {
       });
 
       const fechRows = (Array.isArray(body.fechamentos) ? body.fechamentos : []).map(f => [
-        String(f.competencia || ""),
+        sanitizeCellText(f.competencia),
         Number(f.saldo_inicial) || 0,
         Number(f.total_entradas) || 0,
         Number(f.total_saidas) || 0,
@@ -1677,16 +2330,48 @@ function doPost(e) {
     return Math.round((Number(n) || 0) * 100) / 100;
   }
 
+  function readCreditCardsForSync(){
+    try{
+      const raw = localStorage.getItem('fin_open_finance_v1');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      const list = parsed && Array.isArray(parsed.creditCards) ? parsed.creditCards : [];
+      return list.filter(Boolean).map(cc => {
+        const rawNome = stripSensitiveCardNumbers(cc.cardName || cc.name || cc.bank || 'Cartão').slice(0, 48) || 'Cartão';
+        const rawEmissor = stripSensitiveCardNumbers(cc.bank || '').slice(0, 42);
+        return {
+          cartao_id: sanitizeSafeId(cc.id) || uid(),
+          nome: rawNome,
+          emissor: rawEmissor,
+          final: maskCardLast4(cc.acctMask || cc.cardName || cc.name || ''),
+          fatura_atual: round2(Math.abs(Number(cc.currentBill) || 0)),
+          limite_total: cc.creditLimit != null && isFinite(Number(cc.creditLimit)) ? round2(Math.max(0, Number(cc.creditLimit))) : 0,
+          limite_disponivel: cc.availableCreditLimit != null && isFinite(Number(cc.availableCreditLimit)) ? round2(Math.max(0, Number(cc.availableCreditLimit))) : 0,
+          fechamento: String(cc.balanceCloseDate || '').slice(0, 10),
+          vencimento: String(cc.balanceDueDate || '').slice(0, 10),
+          atualizado_em: String(cc.updatedAt || new Date().toISOString())
+        };
+      });
+    }catch(e){ return []; }
+  }
+
   function buildSyncPayload(){
     const lancamentos = (state.rules || []).map(r => {
       const dataIso = normalizeDateISO(r.startDate || TODAY_STR);
-      const tipo = ['entrada', 'saida', 'economia', 'diario'].includes(r.pilar) ? r.pilar : 'saida';
+      const tipo = ['entrada', 'saida', 'cartao', 'economia', 'diario'].includes(r.pilar) ? r.pilar : 'saida';
       const rec = freqToRecorrencia(r.freq);
-      const parcelaTotal = rec === 'parcelado' ? Math.max(1, parseInt(r.installments, 10) || 1) : 1;
-      const parcelaAtual = rec === 'parcelado' ? Math.min(parcelaTotal, Math.max(1, parseInt(r.parcelaAtual, 10) || 1)) : 1;
+      const rawTotal = Math.max(1, parseInt(r.parcelaTotal || r.installments, 10) || 1);
+      const parcelaTotal = (rec === 'parcelado' || rawTotal > 1) ? rawTotal : 1;
+      const parcelaAtual = parcelaTotal > 1
+        ? Math.min(parcelaTotal, Math.max(1, parseInt(r.parcelaAtual, 10) || 1))
+        : 1;
       const status = ['efetivado', 'previsto', 'simulacao'].includes(r.status)
         ? r.status
         : (dataIso <= TODAY_STR ? 'efetivado' : 'previsto');
+
+      const categoriaOut = String(r.categoria || (tipo === 'cartao' ? 'Outros' : tipo) || 'geral').trim().slice(0, 48);
+      const caixinhaOut = tipo === 'economia' ? String(r.caixinhaId || '') : '';
+      const cartaoOut = tipo === 'cartao' ? String(r.cardName || '').trim().slice(0, 40) : '';
 
       return {
         id: String(r.id || uid()),
@@ -1698,11 +2383,14 @@ function doPost(e) {
         parcela_total: parcelaTotal,
         valor: round2(r.amount),
         status,
-        caixinha_id: String(r.caixinhaId || ''),
-        categoria: String(r.categoria || tipo || 'geral'),
-        criado_em: String(r.criadoEm || new Date().toISOString())
+        caixinha_id: caixinhaOut,
+        categoria: categoriaOut,
+        criado_em: String(r.criadoEm || new Date().toISOString()),
+        cartao: cartaoOut
       };
     });
+
+    const cartoes = readCreditCardsForSync();
 
     const economias = (state.caixinhas || []).map(cx => ({
       caixinha_id: String(cx.id || uid()),
@@ -1733,7 +2421,7 @@ function doPost(e) {
       };
     });
 
-    return { lancamentos, economias, fechamentos };
+    return { lancamentos, cartoes, economias, fechamentos };
   }
 
   function sanitizeSafeId(raw){
@@ -1748,12 +2436,12 @@ function doPost(e) {
         .filter(row => row && (row.id || row.descricao))
         .map(row => {
           const tipoRaw = String(row.tipo || '').trim().toLowerCase();
-          const pilar = ['entrada', 'saida', 'economia', 'diario'].includes(tipoRaw) ? tipoRaw : 'saida';
+          const pilar = ['entrada', 'saida', 'cartao', 'economia', 'diario'].includes(tipoRaw) ? tipoRaw : 'saida';
           const freq = recorrenciaToFreq(row.recorrencia);
           const parcelaTotal = Math.max(1, parseInt(row.parcela_total, 10) || 1);
-          const installments = freq === 'installments' ? Math.max(2, parcelaTotal) : 1;
-          const parcelaAtual = freq === 'installments'
-            ? Math.min(installments, Math.max(1, parseInt(row.parcela_atual, 10) || 1))
+          const installments = freq === 'installments' ? Math.max(2, parcelaTotal) : (parcelaTotal > 1 ? parcelaTotal : 1);
+          const parcelaAtual = (freq === 'installments' || parcelaTotal > 1)
+            ? Math.min(Math.max(installments, parcelaTotal), Math.max(1, parseInt(row.parcela_atual, 10) || 1))
             : 1;
           return {
             id: sanitizeSafeId(row.id) || uid(),
@@ -1763,13 +2451,61 @@ function doPost(e) {
             startDate: normalizeDateISO(row.data),
             freq,
             installments,
+            parcelaTotal,
             parcelaAtual,
             status: String(row.status || ''),
-            caixinhaId: row.caixinha_id ? sanitizeSafeId(row.caixinha_id) : '',
-            categoria: String(row.categoria || ''),
+            caixinhaId: pilar === 'economia' && row.caixinha_id ? sanitizeSafeId(row.caixinha_id) : '',
+            categoria: String(row.categoria || '').trim().slice(0, 48),
+            cardName: pilar === 'cartao' ? String(row.cartao || row.cardName || '').trim().slice(0, 40) : '',
             criadoEm: String(row.criado_em || '')
           };
         });
+    }
+
+    if (Array.isArray(json.cartoes) && json.cartoes.length){
+      if (window.FinOpenFinance && typeof window.FinOpenFinance.syncCardsFromSheets === 'function'){
+        window.FinOpenFinance.syncCardsFromSheets(json.cartoes);
+      } else {
+        try{
+          const rawOf = localStorage.getItem('fin_open_finance_v1');
+          const ofObj = rawOf ? JSON.parse(rawOf) : { version: 3, accounts: [], creditCards: [], cardAliases: {}, investments: [], loans: [], importedIds: {}, importCreditCards: true, lastSyncAt: '' };
+          ofObj.version = 3;
+          if (!ofObj.cardAliases || typeof ofObj.cardAliases !== 'object') ofObj.cardAliases = {};
+          const prevMap = new Map((Array.isArray(ofObj.creditCards) ? ofObj.creditCards : []).filter(Boolean).map(x => [String(x.id), x]));
+          ofObj.creditCards = json.cartoes
+            .filter(c => c && (c.cartao_id || c.nome))
+            .map(c => {
+              const cid = sanitizeSafeId(c.cartao_id) || uid();
+              const prev = prevMap.get(cid) || null;
+              const alias = ofObj.cardAliases[cid];
+              const aliasName = typeof alias === 'string' ? alias : (alias && alias.name ? alias.name : '');
+              const aliasBrand = alias && typeof alias === 'object' ? (alias.brand || '') : '';
+              const aliasBank = alias && typeof alias === 'object' ? (alias.bank || '') : '';
+              const nome = stripSensitiveCardNumbers(aliasName || c.nome || c.emissor || 'Cartão').slice(0, 48) || 'Cartão';
+              const emissor = stripSensitiveCardNumbers(aliasBank || c.emissor || nome).slice(0, 42);
+              const limTot = round2(Math.max(0, Number(c.limite_total) || 0));
+              const limDisp = round2(Math.max(0, Number(c.limite_disponivel) || 0));
+              return {
+                id: cid,
+                source: prev ? (prev.source || 'sheets') : 'sheets',
+                name: nome,
+                cardName: nome,
+                bank: emissor,
+                brand: aliasBrand || resolveCardBrand(nome + ' ' + emissor),
+                level: prev ? (prev.level || '') : '',
+                acctMask: maskCardLast4(c.final || (prev && prev.acctMask) || nome),
+                currentBill: round2(Math.abs(Number(c.fatura_atual) || 0)),
+                creditLimit: limTot > 0 ? limTot : null,
+                availableCreditLimit: limTot > 0 ? limDisp : null,
+                balanceCloseDate: c.fechamento ? normalizeDateISO(c.fechamento) : '',
+                balanceDueDate: c.vencimento ? normalizeDateISO(c.vencimento) : '',
+                txCount: prev ? (Number(prev.txCount) || 0) : 0,
+                updatedAt: String(c.atualizado_em || new Date().toISOString())
+              };
+            });
+          localStorage.setItem('fin_open_finance_v1', JSON.stringify(ofObj));
+        }catch(e){}
+      }
     }
 
     if (Array.isArray(json.economias)){
@@ -2034,24 +2770,59 @@ function doPost(e) {
       if (!item || typeof item !== 'object') { skippedCount++; return; }
       const id = String(item.id || uid()).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
       const amount = round2(Math.abs(Number(item.amount) || 0));
-      const pilar = ['entrada', 'saida', 'economia', 'diario'].includes(item.pilar) ? item.pilar : 'saida';
+      const pilar = ['entrada', 'saida', 'cartao', 'economia', 'diario'].includes(item.pilar) ? item.pilar : 'saida';
       const startDate = normalizeDateISO(item.startDate || TODAY_STR);
       const desc = String(item.desc || 'Lançamento Open Finance').trim().slice(0, 140) || 'Lançamento Open Finance';
       const freq = ['once', 'monthly', 'installments'].includes(item.freq) ? item.freq : 'once';
+      const rawTotal = Math.min(120, Math.max(1, parseInt(item.parcelaTotal || item.installments, 10) || 1));
       const installments = freq === 'installments'
-        ? Math.min(120, Math.max(2, parseInt(item.installments, 10) || 2))
+        ? Math.max(2, rawTotal)
+        : (rawTotal > 1 ? rawTotal : 1);
+      const parcelaTotal = rawTotal;
+      const parcelaAtual = (freq === 'installments' || rawTotal > 1)
+        ? Math.min(Math.max(installments, rawTotal), Math.max(1, parseInt(item.parcelaAtual, 10) || 1))
         : 1;
-      const parcelaAtual = freq === 'installments'
-        ? Math.min(installments, Math.max(1, parseInt(item.parcelaAtual, 10) || 1))
-        : 1;
-      const caixinhaId = String(item.caixinhaId || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
-      const categoria = String(item.categoria || pilar).trim().slice(0, 48);
+      const caixinhaId = pilar === 'economia'
+        ? String(item.caixinhaId || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64)
+        : '';
+      const categoria = String(item.categoria || (pilar === 'cartao' ? 'Outros' : pilar)).trim().slice(0, 48);
+      const cardName = pilar === 'cartao' ? String(item.cardName || item.cartao || '').trim().slice(0, 40) : '';
       const status = ['efetivado', 'previsto', 'simulacao'].includes(item.status)
         ? item.status
         : (startDate <= TODAY_STR ? 'efetivado' : 'previsto');
 
       if (amount <= 0){
         skippedCount++;
+        return;
+      }
+
+      // Upgrade in place (ex.: PENDING -> POSTED no cartão de crédito sem duplicar)
+      const replaceTargetId = item.replacesRuleId ? String(item.replacesRuleId) : '';
+      if (replaceTargetId && existingIndexMap.has(replaceTargetId)){
+        const repIdx = existingIndexMap.get(replaceTargetId);
+        const prev = state.rules[repIdx];
+        const nextId = (!existingIndexMap.has(id) || id === replaceTargetId) ? id : prev.id;
+        state.rules[repIdx] = {
+          ...prev,
+          id: nextId,
+          pilar,
+          desc,
+          amount,
+          startDate,
+          freq,
+          installments,
+          parcelaTotal,
+          parcelaAtual,
+          caixinhaId: caixinhaId || prev.caixinhaId || '',
+          categoria,
+          cardName: cardName || prev.cardName || '',
+          status
+        };
+        if (nextId !== replaceTargetId){
+          existingIndexMap.delete(replaceTargetId);
+          existingIndexMap.set(nextId, repIdx);
+        }
+        updatedCount++;
         return;
       }
 
@@ -2068,9 +2839,11 @@ function doPost(e) {
             startDate,
             freq,
             installments,
+            parcelaTotal,
             parcelaAtual,
             caixinhaId: caixinhaId || prev.caixinhaId || '',
             categoria,
+            cardName: cardName || prev.cardName || '',
             status
           };
           updatedCount++;
@@ -2089,9 +2862,11 @@ function doPost(e) {
         startDate,
         freq,
         installments,
+        parcelaTotal,
         parcelaAtual,
         caixinhaId,
         categoria,
+        cardName,
         status,
         criadoEm: String(item.criadoEm || nowIso)
       });
@@ -2178,18 +2953,48 @@ function doPost(e) {
     };
   }
 
+  function renameCardInRules(oldCardName, newCardName){
+    const oldClean = String(oldCardName || '').trim();
+    const newClean = stripSensitiveCardNumbers(newCardName).slice(0, 40);
+    if (!oldClean || !newClean || oldClean === newClean) return 0;
+    let updated = 0;
+    (state.rules || []).forEach(r => {
+      if (!r || r.pilar !== 'cartao') return;
+      if (String(r.cardName || '').trim() === oldClean){
+        r.cardName = newClean;
+        updated++;
+      }
+    });
+    if (filterState.card === oldClean){
+      filterState.card = newClean;
+    }
+    if (updated > 0){
+      saveState();
+    }
+    renderAll();
+    return updated;
+  }
+
   window.__FIN_OF_BRIDGE__ = {
     getState: () => state,
     importRules: importRulesFromOpenFinance,
     upsertCaixinhas: upsertCaixinhasFromOpenFinance,
+    renameCardInRules,
     reconcileRealBalance,
     getTodayProjectedBalance,
     renderAll,
+    schedulePush,
+    buildSyncPayload,
+    applyRemotePayload,
+    buildAppsScriptCode,
     formatBRL,
     formatSignedBRL,
     formatMonthShort,
     formatMonthFull,
     escapeHtml,
+    stripAccents,
+    resolveCardBrand,
+    maskCardLast4,
     TODAY_STR,
     CURRENT_YM,
     getViewYm: () => viewYm,
