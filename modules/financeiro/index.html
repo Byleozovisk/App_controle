@@ -26,6 +26,7 @@
       <button class="tab" role="tab" aria-selected="true" data-tab="dia"><span class="tab-long">Previsão </span>Dia a Dia</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="resumo"><span class="tab-long">Resumo &amp; </span>Mês a Mês</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="economias">Economias</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="openfinance"><span class="tab-long">Open </span>Finance</button>
     </div>
     <button type="button" class="sync-btn" id="btnSync" title="Sincronizar dados com Google Sheets">
       <span class="sdot" id="syncDot"></span>
@@ -159,6 +160,76 @@
       <div id="recRulesList" class="insp-list"></div>
     </div>
   </section>
+
+  <!-- ABA 4: OPEN FINANCE -->
+  <section class="panel" id="panel-openfinance">
+    <div class="kpi-grid" id="kpiOpenFinance"></div>
+
+    <div class="of-grid">
+      <!-- CAMADA 1: IMPORTADOR LOCAL 100% GRÁTIS E OFFLINE -->
+      <div class="card of-card">
+        <div class="of-card-head">
+          <div>
+            <h2><span>Importar Extrato Local</span></h2>
+            <p class="of-card-sub">Leitura 100% no seu aparelho. Nenhum dado bancário sai do navegador.</p>
+          </div>
+          <span class="of-badge of-badge-green">Grátis &bull; Offline</span>
+        </div>
+
+        <div class="of-dropzone" id="ofDropzone" role="button" tabindex="0" aria-label="Selecionar ou arrastar arquivo OFX, QFX, CSV ou JSON">
+          <div class="of-dz-icon" aria-hidden="true">📄</div>
+          <div class="of-dz-title">Arraste seu extrato aqui ou toque para escolher</div>
+          <div class="of-dz-sub">Suporta <strong>OFX / QFX</strong>, <strong>CSV</strong> (Nubank, Inter, Itaú, Bradesco, BB, Santander, Caixa, C6, BTG) e <strong>JSON Open Finance / Pluggy</strong></div>
+        </div>
+        <input type="file" id="ofFileInput" accept=".ofx,.qfx,.csv,.txt,.json" hidden>
+
+        <div id="ofLocalFeedback" class="of-feedback" hidden></div>
+
+        <div class="of-actions">
+          <button type="button" class="btn btn-brand" id="btnOfPickFile">Selecionar Extrato</button>
+          <button type="button" class="btn" id="btnOfSandbox">Testar com Dados Simulados (Sandbox Open Finance)</button>
+        </div>
+      </div>
+
+      <!-- CAMADA 2: CONEXÃO AUTOMÁTICA MEU PLUGGY -->
+      <div class="card of-card">
+        <div class="of-card-head">
+          <div>
+            <h2><span>Conexão Automática (Meu Pluggy)</span></h2>
+            <p class="of-card-sub">Open Finance Brasil oficial (somente leitura) com plano gratuito para uso pessoal.</p>
+          </div>
+          <span class="of-badge of-badge-blue">Até 5 bancos grátis</span>
+        </div>
+
+        <div class="of-privacy-pills">
+          <span class="of-badge of-badge-muted">🔒 Somente leitura</span>
+          <span class="of-badge of-badge-muted">🛡️ Sem senha no app</span>
+          <span class="of-badge of-badge-muted">☁️ Suporte a Proxy HTTPS</span>
+        </div>
+
+        <div class="of-status-box" id="ofPluggyStatus">
+          Conexão automática ainda não configurada neste aparelho.
+        </div>
+
+        <div class="of-actions">
+          <button type="button" class="btn" id="btnOfConfigPluggy">Configurar Meu Pluggy</button>
+          <button type="button" class="btn btn-brand" id="btnOfSyncPluggy">Sincronizar Agora</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- CONTAS & EXTRATOS RECENTES -->
+    <div class="card" style="margin-top:14px">
+      <div class="of-section-head">
+        <div>
+          <h2 style="margin-bottom:2px"><span>Contas &amp; Extratos Recentes</span></h2>
+          <span class="hint-txt" id="ofAccountsCount">0 contas registradas</span>
+        </div>
+        <button type="button" class="btn btn-green btn-sm" id="btnOfReconcileAll">Conciliar Saldo Consolidado</button>
+      </div>
+      <div id="ofAccountsList" class="of-accounts-grid"></div>
+    </div>
+  </section>
 </div>
 
 <!-- MODAL: NOVO LANÇAMENTO & SIMULADOR DE IMPACTO -->
@@ -259,6 +330,17 @@
   </div>
 </div>
 
+<!-- MODAL: OPEN FINANCE (PRÉVIA, CONFIGURAÇÃO E CONCILIAÇÃO) -->
+<div class="modal-backdrop" id="modalOpenFinance" role="dialog" aria-modal="true" aria-labelledby="modalOfTitle">
+  <div class="modal of-modal">
+    <div class="modal-head">
+      <h3 id="modalOfTitle">Open Finance</h3>
+      <button type="button" class="close-x" data-close="modalOpenFinance" aria-label="Fechar">&times;</button>
+    </div>
+    <div id="modalOfBody"></div>
+  </div>
+</div>
+
 <!-- MODAL: SINCRONIZAÇÃO GOOGLE SHEETS -->
 <div class="ov" id="mdSync" hidden role="dialog" aria-modal="true" aria-labelledby="mdSyncT">
   <form class="dlg" id="fSync" style="max-width:480px">
@@ -300,5 +382,6 @@
 </div>
 
 <script src="script.js"></script>
+<script src="open-finance.js"></script>
 </body>
 </html>

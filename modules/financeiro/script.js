@@ -280,6 +280,10 @@
     economias: {
       title: 'Economias',
       sub: 'Gerencie suas caixinhas, metas de reserva e lançamentos recorrentes.'
+    },
+    openfinance: {
+      title: 'Open Finance',
+      sub: 'Importe extratos OFX/CSV/JSON ou conecte seu Meu Pluggy com privacidade e conciliação de saldo.'
     }
   };
 
@@ -316,6 +320,9 @@
     if (activeTab === 'economias'){
       renderEconomiasTab();
       renderRecRulesCard();
+    }
+    if (activeTab === 'openfinance' && window.FinOpenFinance){
+      window.FinOpenFinance.render();
     }
   }
 
@@ -1885,6 +1892,8 @@ function doPost(e) {
     if (document.getElementById('modalLaunch').classList.contains('open')) return false;
     if (document.getElementById('modalDay').classList.contains('open')) return false;
     if (document.getElementById('modalCaixinha').classList.contains('open')) return false;
+    const ofMd = document.getElementById('modalOpenFinance');
+    if (ofMd && ofMd.classList.contains('open')) return false;
     if (!document.getElementById('mdSync').hidden) return false;
     const ae = document.activeElement;
     if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA')) return false;
@@ -1974,6 +1983,99 @@ function doPost(e) {
       syncPull(false);
     }
   });
+
+  function getTodayProjectedBalance(){
+    const tl = simulateTimeline(state, CURRENT_YM, CURRENT_YM);
+    const m = tl[CURRENT_YM];
+    if (!m) return round2(state.baseBalance);
+    const todayObj = m.days.find(d => d.dateStr === TODAY_STR);
+    return todayObj ? round2(todayObj.balance) : round2(m.closing);
+  }
+
+  function importRulesFromOpenFinance(newRules, opts){
+    if (!Array.isArray(newRules) || !newRules.length) return { addedCount: 0, skippedCount: 0 };
+    const existingIds = new Set((state.rules || []).map(r => String(r.id || '')));
+    let addedCount = 0;
+    let skippedCount = 0;
+    const nowIso = new Date().toISOString();
+
+    newRules.forEach(item => {
+      if (!item || typeof item !== 'object') { skippedCount++; return; }
+      const id = String(item.id || uid()).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+      const amount = round2(Math.abs(Number(item.amount) || 0));
+      const pilar = ['entrada', 'saida', 'economia', 'diario'].includes(item.pilar) ? item.pilar : 'saida';
+      const startDate = normalizeDateISO(item.startDate || TODAY_STR);
+      const desc = String(item.desc || 'Lançamento Open Finance').trim().slice(0, 140) || 'Lançamento Open Finance';
+      if (amount <= 0 || existingIds.has(id)){
+        skippedCount++;
+        return;
+      }
+      existingIds.add(id);
+      state.rules.push({
+        id,
+        pilar,
+        desc,
+        amount,
+        startDate,
+        freq: 'once',
+        installments: 1,
+        caixinhaId: '',
+        categoria: String(item.categoria || pilar).trim().slice(0, 48),
+        status: startDate <= TODAY_STR ? 'efetivado' : 'previsto',
+        criadoEm: String(item.criadoEm || nowIso)
+      });
+      addedCount++;
+    });
+
+    if (addedCount > 0){
+      saveState();
+      if (!(opts && opts.silent)) renderAll();
+    }
+    return { addedCount, skippedCount };
+  }
+
+  function reconcileRealBalance(realBalanceTotal){
+    if (realBalanceTotal === null || realBalanceTotal === undefined || !isFinite(Number(realBalanceTotal))) return null;
+    const target = round2(realBalanceTotal);
+    const zeroBaseState = {
+      ...state,
+      baseMonth: CURRENT_YM,
+      baseBalance: 0
+    };
+    const tl = simulateTimeline(zeroBaseState, CURRENT_YM, CURRENT_YM);
+    const m = tl[CURRENT_YM];
+    const todayObj = m ? m.days.find(d => d.dateStr === TODAY_STR) : null;
+    const netUpToToday = todayObj ? round2(todayObj.balance) : 0;
+
+    state.baseMonth = CURRENT_YM;
+    state.baseBalance = round2(target - netUpToToday);
+    saveState();
+    renderAll();
+
+    return {
+      baseMonth: CURRENT_YM,
+      baseBalance: state.baseBalance,
+      netUpToToday,
+      realBalance: target
+    };
+  }
+
+  window.__FIN_OF_BRIDGE__ = {
+    getState: () => state,
+    importRules: importRulesFromOpenFinance,
+    reconcileRealBalance,
+    getTodayProjectedBalance,
+    renderAll,
+    formatBRL,
+    formatSignedBRL,
+    formatMonthShort,
+    formatMonthFull,
+    escapeHtml,
+    TODAY_STR,
+    CURRENT_YM,
+    getViewYm: () => viewYm,
+    round2
+  };
 
   renderAll();
   refreshSyncBadge();

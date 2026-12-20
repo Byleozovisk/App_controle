@@ -15,7 +15,7 @@ const CSP_HEADER = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com",
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: blob: https://drive.google.com https://lh3.googleusercontent.com https://*.googleusercontent.com",
-  "connect-src 'self' https://script.google.com https://script.googleusercontent.com https://generativelanguage.googleapis.com https://www.googleapis.com https://accounts.google.com https://oauth2.googleapis.com https://api.github.com",
+  "connect-src 'self' https://script.google.com https://script.googleusercontent.com https://generativelanguage.googleapis.com https://www.googleapis.com https://accounts.google.com https://oauth2.googleapis.com https://api.github.com https://api.pluggy.ai https://*.workers.dev",
   "frame-src 'self' https://accounts.google.com",
   "media-src 'self' blob:",
   "object-src 'none'",
