@@ -1656,10 +1656,9 @@
       }
       detId = sanitizeIdPart(detId).slice(0, 48);
 
-      const inLocalImported = Boolean(ofState.importedIds && ofState.importedIds[detId]);
       const inRulesById = existingRuleIdSet.has(detId);
       const inRulesByFp = (semanticExistingCount[dayKey] || 0) > idxInDay;
-      const isDuplicate = inLocalImported || inRulesById || inRulesByFp;
+      const isDuplicate = inRulesById || inRulesByFp;
 
       const cls = classifyBrazilianTx(tx.desc, signedAmount, tx.rawCategory);
       const isFuturePending = Boolean(tx.isFuturePending);
@@ -1680,7 +1679,7 @@
         isFuturePending: isFuturePending,
         status: txStatus,
         isDuplicate: isDuplicate,
-        dupReason: inRulesById || inLocalImported ? 'Já importado' : (inRulesByFp ? 'Já no Financeiro' : ''),
+        dupReason: inRulesById ? 'Já importado' : (inRulesByFp ? 'Já no Financeiro' : ''),
         selected: !isDuplicate
       };
     });
@@ -2637,6 +2636,7 @@
             '</label>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
               '<button type="button" class="btn btn-sm" id="ofBtnSelNew">Selecionar novos (' + (s.txTotal - s.dupCount) + ')</button>' +
+              '<button type="button" class="btn btn-sm" id="ofBtnSelAll">Selecionar todos (' + s.txTotal + ')</button>' +
               '<button type="button" class="btn btn-sm" id="ofBtnSelNone">Desmarcar</button>' +
             '</div>' +
           '</div>' +
@@ -2808,6 +2808,17 @@
         selNewBtn.onclick = function () {
           Object.keys(userSelectedOverrides).forEach(function (k) { delete userSelectedOverrides[k]; });
           rows.forEach(function (r) { r.selected = !r.isDuplicate; });
+          renderPreview();
+        };
+      }
+
+      const selAllBtn = document.getElementById('ofBtnSelAll');
+      if (selAllBtn) {
+        selAllBtn.onclick = function () {
+          rows.forEach(function (r) {
+            r.selected = true;
+            userSelectedOverrides[r.origIdx] = true;
+          });
           renderPreview();
         };
       }
