@@ -107,9 +107,8 @@
         </div>
       </div>
 
-      <!-- LATERAL: GASTOS POR CATEGORIA + INSPETOR NO PC -->
+      <!-- LATERAL: INSPETOR E CAIXINHAS NO PC -->
       <aside class="desktop-side">
-        <div class="card cat-spend-card" id="catSpendCard"></div>
         <div class="card desktop-only-card" id="desktopInspectorCard"></div>
         <div class="card desktop-only-card" id="desktopCaixinhasMini"></div>
       </aside>
@@ -120,14 +119,18 @@
   <section class="panel" id="panel-resumo">
     <div class="resumo-grid" id="resumoKpis"></div>
 
-    <div class="card" style="margin-bottom:14px">
-      <h2>
-        <span>Projeção de Saldo — Próximos 12 Meses</span>
-        <span class="hint-txt">Transporte automático de saldo</span>
-      </h2>
-      <div class="chart-box">
-        <canvas id="chart12m"></canvas>
+    <div class="resumo-charts-grid">
+      <div class="card">
+        <h2>
+          <span>Projeção de Saldo — Próximos 12 Meses</span>
+          <span class="hint-txt">Transporte automático de saldo</span>
+        </h2>
+        <div class="chart-box">
+          <canvas id="chart12m"></canvas>
+        </div>
       </div>
+
+      <div class="card cat-spend-card" id="catSpendCard"></div>
     </div>
 
     <div class="card" style="padding:0;overflow:hidden">
@@ -191,7 +194,7 @@
         <div class="of-dropzone" id="ofDropzone" role="button" tabindex="0" aria-label="Selecionar ou arrastar arquivo OFX, QFX, CSV ou JSON">
           <div class="of-dz-icon" aria-hidden="true">📄</div>
           <div class="of-dz-title">Arraste seu extrato aqui ou toque para escolher</div>
-          <div class="of-dz-sub">Suporta <strong>OFX / QFX</strong>, <strong>CSV</strong> (Nubank, Inter, Itaú, Bradesco, BB, Santander, Caixa, C6, BTG) e <strong>JSON Open Finance / Pluggy</strong></div>
+          <div class="of-dz-sub">Suporta <strong>OFX / QFX</strong>, <strong>CSV</strong> (Nubank, Mercado Pago, Itaú, Porto Bank) e <strong>JSON Open Finance / Pluggy</strong></div>
         </div>
         <input type="file" id="ofFileInput" accept=".ofx,.qfx,.csv,.txt,.json" hidden>
 
@@ -199,7 +202,7 @@
 
         <label class="of-toggle-lbl of-ignore-credit-lbl">
           <input type="checkbox" id="ofChkImportCredit" checked>
-          <span>Importar compras de Cartão de Crédito (pilar Cartão — não altera saldo em conta)</span>
+          <span>Importar compras de Cartão de Crédito na importação local e no Meu Pluggy (pilar Cartão — não altera saldo em conta; Cartão Porto permanece manual)</span>
         </label>
 
         <div class="of-actions">
@@ -289,7 +292,7 @@
   <div class="modal">
     <div class="modal-head">
       <h3 id="modalLaunchTitle">Novo Lançamento &amp; Simulador</h3>
-      <button class="close-x" data-close="modalLaunch">&times;</button>
+      <button type="button" class="close-x" data-close="modalLaunch" aria-label="Fechar">&times;</button>
     </div>
 
     <div class="pilar-grid" id="pilarSelector">
@@ -305,33 +308,38 @@
       <input type="text" id="fDesc" placeholder="Ex: Salário, Aluguel, Supermercado, Notebook...">
     </div>
 
-    <div class="row-2">
-      <div class="fg">
+    <div class="row-2 no-card" id="rowCatCard">
+      <div class="fg" id="fgCategoria">
         <label for="fCategoria">Categoria (opcional)</label>
         <input type="text" id="fCategoria" list="finCatList" placeholder="Ex: Alimentação, Supermercado, Moradia..." autocomplete="off">
         <datalist id="finCatList"></datalist>
       </div>
       <div class="fg" id="fgCardName" style="display:none">
         <label for="fCardName">Cartão (opcional)</label>
-        <input type="text" id="fCardName" list="finCardList" placeholder="Ex: Nubank, Itaú, Mercado Pago, Porto Bank..." autocomplete="off">
-        <datalist id="finCardList"></datalist>
+        <select id="fCardName">
+          <option value="">Selecione o banco...</option>
+          <option value="Nubank">Nubank</option>
+          <option value="Mercado Pago">Mercado Pago</option>
+          <option value="Itaú">Itaú</option>
+          <option value="Porto Bank">Porto Bank</option>
+        </select>
       </div>
     </div>
 
     <div class="row-2">
       <div class="fg">
-        <label>Valor (R$)</label>
+        <label for="fVal">Valor (R$)</label>
         <input type="text" id="fVal" inputmode="numeric" placeholder="R$ 0,00">
       </div>
       <div class="fg">
-        <label>Data Inicial</label>
+        <label for="fDate">Data Inicial</label>
         <input type="date" id="fDate">
       </div>
     </div>
 
     <div class="row-2" id="rowRecurrence">
       <div class="fg">
-        <label>Frequência</label>
+        <label for="fFreq">Frequência</label>
         <select id="fFreq">
           <option value="once">Único (somente neste dia)</option>
           <option value="monthly">Mensal Fixo (todo mês)</option>
@@ -339,13 +347,13 @@
         </select>
       </div>
       <div class="fg" id="fgInstallments" style="display:none">
-        <label>Nº de Parcelas</label>
+        <label for="fInstallments">Nº de Parcelas</label>
         <input type="number" id="fInstallments" min="2" max="60" value="6">
       </div>
     </div>
 
     <div class="fg" id="fgCaixinhaLink" style="display:none">
-      <label>Vincular à Caixinha (opcional)</label>
+      <label for="fCaixinhaId">Vincular à Caixinha (opcional)</label>
       <select id="fCaixinhaId"></select>
     </div>
 
@@ -379,7 +387,7 @@
   <div class="modal">
     <div class="modal-head">
       <h3 id="modalDayTitle">Dia</h3>
-      <button class="close-x" data-close="modalDay">&times;</button>
+      <button type="button" class="close-x" data-close="modalDay" aria-label="Fechar">&times;</button>
     </div>
     <div id="modalDayBody"></div>
   </div>
@@ -390,7 +398,7 @@
   <div class="modal">
     <div class="modal-head">
       <h3 id="modalCxTitle">Caixinha</h3>
-      <button class="close-x" data-close="modalCaixinha">&times;</button>
+      <button type="button" class="close-x" data-close="modalCaixinha" aria-label="Fechar">&times;</button>
     </div>
     <div id="modalCxBody"></div>
   </div>

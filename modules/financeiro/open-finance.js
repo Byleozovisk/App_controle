@@ -211,25 +211,96 @@
     return String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   }
 
+  const CARD_BRAND_OPTIONS = [
+    { value: 'nubank', label: 'Nubank (Roxo)', prefix: 'Nubank', bank: 'Nubank' },
+    { value: 'mercadopago', label: 'Mercado Pago (Amarelo)', prefix: 'Mercado Pago', bank: 'Mercado Pago' },
+    { value: 'itau', label: 'Itaú (Laranja)', prefix: 'Itaú', bank: 'Itaú' },
+    { value: 'porto', label: 'Porto Bank (Azul)', prefix: 'Porto Bank', bank: 'Porto Bank' }
+  ];
+
+  const CARD_BRAND_MAP = {};
+  CARD_BRAND_OPTIONS.forEach(function (opt) { CARD_BRAND_MAP[opt.value] = opt; });
+  const OF_SYNC_CARD_BRAND_OPTIONS = CARD_BRAND_OPTIONS.filter(function (opt) { return opt.value !== 'porto'; });
+  const OF_SYNC_CARD_BRAND_MAP = {};
+  OF_SYNC_CARD_BRAND_OPTIONS.forEach(function (opt) { OF_SYNC_CARD_BRAND_MAP[opt.value] = opt; });
+
   function resolveCardBrand(cardName) {
     const b = bridge();
     if (b && typeof b.resolveCardBrand === 'function') return b.resolveCardBrand(cardName);
     const s = stripAccents(cardName).toLowerCase();
     if (!s) return 'default';
-    if (/\bnu\b|nubank|ultravioleta|nu\s*bank/.test(s)) return 'nubank';
-    if (/itau|itaucard|personnalite|uniclass|credicard|azul\s*itau|latam\s*pass\s*itau/.test(s)) return 'itau';
+    if (/nu\s*pagamentos|nubank|ultravioleta|nu\s*bank|\bnu\b/.test(s)) return 'nubank';
     if (/mercado\s*pago|mercadopago|\bmp\b/.test(s)) return 'mercadopago';
-    if (/porto\s*bank|porto\s*seguro|\bporto\b/.test(s)) return 'porto';
-    if (/\binter\b|banco\s*inter/.test(s)) return 'inter';
-    if (/bradesco|bradescard|\bnext\b|elo\s*nanquim/.test(s)) return 'bradesco';
-    if (/santander|\bsx\b|\bunique\b|esfera|\bway\b/.test(s)) return 'santander';
-    if (/banco\s*do\s*brasil|ourocard|\bbb\b/.test(s)) return 'bb';
-    if (/\bc6\b|c6\s*bank|carbon/.test(s)) return 'c6';
-    if (/\bbtg\b|pactual/.test(s)) return 'btg';
-    if (/caixa|\bcef\b/.test(s)) return 'caixa';
-    if (/\bxp\b|\brico\b/.test(s)) return 'xp';
-    if (/picpay|pic\s*pay/.test(s)) return 'picpay';
+    if (/itau|itaucard|uniclass|personnalite|credicard|azul\s*itau|latam\s*pass\s*itau/.test(s)) return 'itau';
+    if (/porto\s*bank|portobank|porto\s*seguro|\bporto\b/.test(s)) return 'porto';
     return 'default';
+  }
+
+  function isPortoBrand(text) {
+    return resolveCardBrand(text) === 'porto';
+  }
+
+  function sanitizeCardLabelDigits(str) {
+    return decodeHtmlEntities(str || '')
+      .replace(/[•*·]+/g, ' ')
+      .replace(/\d+/g, ' ')
+      .replace(/\b(?:final|terminad[oa]\s*em)\b/gi, ' ')
+      .replace(/[\s\-–—]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function consolidateCreditCardsList(cards) {
+    if (!Array.isArray(cards) || !cards.length) return [];
+    const byKey = new Map();
+    const ordered = [];
+    cards.forEach(function (cc) {
+      if (!cc || typeof cc !== 'object') return;
+      const cleanName = sanitizeCardLabelDigits(cc.cardName || cc.name || cc.bank || 'Cartão') || 'Cartão';
+      const brand = (cc.brand && CARD_BRAND_MAP[cc.brand])
+        ? cc.brand
+        : resolveCardBrand(cleanName + ' ' + (cc.bank || ''));
+      if (brand === 'porto' || isPortoBrand(cleanName + ' ' + (cc.bank || ''))) return;
+      const finalName = (brand !== 'default' && CARD_BRAND_MAP[brand])
+        ? CARD_BRAND_MAP[brand].prefix
+        : cleanName.slice(0, 40);
+      const finalBank = (brand !== 'default' && CARD_BRAND_MAP[brand])
+        ? CARD_BRAND_MAP[brand].bank
+        : (sanitizeCardLabelDigits(cc.bank || finalName).slice(0, 42) || finalName);
+      const normCard = {
+        ...cc,
+        name: finalName,
+        cardName: finalName,
+        bank: finalBank,
+        brand: brand,
+        acctMask: ''
+      };
+      const key = brand !== 'default' ? ('brand:' + brand) : ('name:' + normalizeDescKey(finalName));
+      if (!byKey.has(key)) {
+        byKey.set(key, normCard);
+        ordered.push(normCard);
+      } else {
+        const prev = byKey.get(key);
+        const sameId = prev.id && normCard.id && prev.id === normCard.id;
+        prev.currentBill = sameId
+          ? normCard.currentBill
+          : round2((Number(prev.currentBill) || 0) + (Number(normCard.currentBill) || 0));
+        prev.txCount = sameId
+          ? Math.max(Number(prev.txCount) || 0, Number(normCard.txCount) || 0)
+          : ((Number(prev.txCount) || 0) + (Number(normCard.txCount) || 0));
+        if (normCard.creditLimit != null && (prev.creditLimit == null || normCard.creditLimit > prev.creditLimit)) {
+          prev.creditLimit = normCard.creditLimit;
+          prev.availableCreditLimit = normCard.availableCreditLimit;
+        }
+        if (!prev.balanceCloseDate && normCard.balanceCloseDate) prev.balanceCloseDate = normCard.balanceCloseDate;
+        if (!prev.balanceDueDate && normCard.balanceDueDate) prev.balanceDueDate = normCard.balanceDueDate;
+        if (!prev.level && normCard.level) prev.level = normCard.level;
+        if (normCard.updatedAt && (!prev.updatedAt || normCard.updatedAt > prev.updatedAt)) {
+          prev.updatedAt = normCard.updatedAt;
+        }
+      }
+    });
+    return ordered;
   }
 
   function daysBetweenIso(isoA, isoB) {
@@ -341,25 +412,46 @@
           const rawCardAliases = (p.cardAliases && typeof p.cardAliases === 'object' && !Array.isArray(p.cardAliases))
             ? p.cardAliases
             : {};
+          const cleanedAliases = {};
+          let aliasesMigrated = false;
+          Object.keys(rawCardAliases).forEach(function (cid) {
+            const ent = rawCardAliases[cid];
+            if (!ent) { aliasesMigrated = true; return; }
+            const rawNm = typeof ent === 'string' ? ent : String(ent.name || '');
+            const rawBr = typeof ent === 'object' ? String(ent.brand || '') : '';
+            const rawBk = typeof ent === 'object' ? String(ent.bank || '') : '';
+            const cleanNm = sanitizeCardLabelDigits(rawNm);
+            const cleanBk = sanitizeCardLabelDigits(rawBk);
+            const br = (rawBr && CARD_BRAND_MAP[rawBr]) ? rawBr : resolveCardBrand(cleanNm + ' ' + cleanBk);
+            if (br === 'porto') { aliasesMigrated = true; return; }
+            const finalNm = (br !== 'default' && CARD_BRAND_MAP[br]) ? CARD_BRAND_MAP[br].prefix : cleanNm.slice(0, 40);
+            const finalBk = (br !== 'default' && CARD_BRAND_MAP[br]) ? CARD_BRAND_MAP[br].bank : (cleanBk.slice(0, 42) || finalNm);
+            if (!finalNm) { aliasesMigrated = true; return; }
+            if (typeof ent === 'string' || rawNm !== finalNm || rawBr !== br || rawBk !== finalBk) {
+              aliasesMigrated = true;
+            }
+            cleanedAliases[cid] = { name: finalNm, brand: br, bank: finalBk };
+          });
+          const rawCreditCards = Array.isArray(p.creditCards) ? p.creditCards : [];
+          const cleanedCreditCards = consolidateCreditCardsList(rawCreditCards);
+          const cardsMigrated = cleanedCreditCards.length !== rawCreditCards.length ||
+            rawCreditCards.some(function (c) {
+              return c && (Boolean(c.acctMask) || /[•\d]{2,}/.test(String(c.cardName || '')));
+            });
           const nextState = {
             version: 3,
             accounts: Array.isArray(p.accounts)
               ? p.accounts.filter(function (a) { return a && !isCreditAccount(a); })
               : [],
-            creditCards: Array.isArray(p.creditCards)
-              ? p.creditCards.filter(Boolean).map(function (c) {
-                  const nm = String(c.cardName || c.name || c.bank || 'Cartão').trim();
-                  return { ...c, name: nm, cardName: nm };
-                })
-              : [],
-            cardAliases: rawCardAliases,
+            creditCards: cleanedCreditCards,
+            cardAliases: cleanedAliases,
             investments: Array.isArray(p.investments) ? p.investments : [],
             loans: activeLoans,
             importedIds: (p.importedIds && typeof p.importedIds === 'object') ? p.importedIds : {},
             importCreditCards: typeof p.importCreditCards === 'boolean' ? p.importCreditCards : true,
             lastSyncAt: typeof p.lastSyncAt === 'string' ? p.lastSyncAt : ''
           };
-          if (activeLoans.length !== rawLoans.length || p.version !== 3 || !p.cardAliases) {
+          if (activeLoans.length !== rawLoans.length || p.version !== 3 || !p.cardAliases || aliasesMigrated || cardsMigrated) {
             try { localStorage.setItem(OF_DATA_KEY, JSON.stringify(nextState)); } catch (e2) {}
           }
           return nextState;
@@ -871,26 +963,6 @@
     return /(recusad|cancelad|reject|cancel|falh|fail|negad|denied|expirad|expired|estornad|refund|devolvid|charged.?back|rejeitad|nao\s*aprovad|unpaid|void)/.test(st);
   }
 
-  const CARD_BRAND_OPTIONS = [
-    { value: 'nubank', label: 'Nubank — Roxo', prefix: 'Nubank', bank: 'Nubank' },
-    { value: 'itau', label: 'Itaú — Laranja', prefix: 'Itaú', bank: 'Itaú' },
-    { value: 'mercadopago', label: 'Mercado Pago — Amarelo', prefix: 'Mercado Pago', bank: 'Mercado Pago' },
-    { value: 'porto', label: 'Porto Bank — Azul', prefix: 'Porto Bank', bank: 'Porto Bank' },
-    { value: 'inter', label: 'Inter — Laranja', prefix: 'Inter', bank: 'Banco Inter' },
-    { value: 'bradesco', label: 'Bradesco — Vermelho', prefix: 'Bradesco', bank: 'Bradesco' },
-    { value: 'santander', label: 'Santander — Vermelho', prefix: 'Santander', bank: 'Santander' },
-    { value: 'bb', label: 'Banco do Brasil — Azul', prefix: 'Banco do Brasil', bank: 'Banco do Brasil' },
-    { value: 'c6', label: 'C6 Bank — Grafite', prefix: 'C6 Bank', bank: 'C6 Bank' },
-    { value: 'btg', label: 'BTG Pactual — Índigo', prefix: 'BTG Pactual', bank: 'BTG Pactual' },
-    { value: 'caixa', label: 'Caixa — Azul', prefix: 'Caixa', bank: 'Caixa Econômica' },
-    { value: 'xp', label: 'XP / Rico — Dourado', prefix: 'XP', bank: 'XP' },
-    { value: 'picpay', label: 'PicPay — Verde', prefix: 'PicPay', bank: 'PicPay' },
-    { value: 'default', label: 'Outro / Padrão — Azul', prefix: 'Cartão', bank: 'Cartão de Crédito' }
-  ];
-
-  const CARD_BRAND_MAP = {};
-  CARD_BRAND_OPTIONS.forEach(function (opt) { CARD_BRAND_MAP[opt.value] = opt; });
-
   function isGenericConnectorName(name) {
     const norm = stripAccents(decodeHtmlEntities(name || ''))
       .replace(/\s*\(sandbox\)\s*/ig, '')
@@ -901,26 +973,13 @@
     return /^(meu\s*pluggy|pluggy|pluggy\s*passport|pluggy\s*sandbox|open\s*finance(?:\s*brasil)?|conta\s*pluggy|conta\s*open\s*finance|extrato\s*bancario|instituicao|banco|cartao(?:\s*de\s*credito)?|credit\s*card)$/.test(norm);
   }
 
-  function sanitizeCardLabelDigits(str) {
-    return decodeHtmlEntities(str || '')
-      .replace(/(?:\d[\s-]?){8,19}/g, function (m) {
-        const d = m.replace(/\D/g, '');
-        return d.length >= 8 ? ('••' + d.slice(-4)) : m;
-      })
-      .replace(/\s+/g, ' ')
-      .trim();
-  }
-
   function extractLast4Digits(raw) {
     const digits = String(raw || '').replace(/\D/g, '');
     return digits.length >= 4 ? digits.slice(-4) : '';
   }
 
-  function maskCardLast4Safe(raw) {
-    const b = bridge();
-    if (b && typeof b.maskCardLast4 === 'function') return b.maskCardLast4(raw);
-    const last4 = extractLast4Digits(raw);
-    return last4 ? ('•••• ' + last4) : '';
+  function maskCardLast4Safe() {
+    return '';
   }
 
   function titleCaseShortWord(s) {
@@ -937,14 +996,18 @@
       ? customAlias
       : (customAlias && typeof customAlias === 'object' ? (customAlias.name || '') : '');
     const cleanAlias = sanitizeCardLabelDigits(aliasStr).slice(0, 40).trim();
-    if (cleanAlias) return cleanAlias;
+    if (cleanAlias) {
+      const aliasBrand = resolveCardBrand(cleanAlias);
+      if (aliasBrand !== 'default' && CARD_BRAND_MAP[aliasBrand]) {
+        return CARD_BRAND_MAP[aliasBrand].prefix;
+      }
+      return cleanAlias;
+    }
 
-    const last4 = extractLast4Digits(acctMask) || extractLast4Digits(rawName);
-    let cleaned = sanitizeCardLabelDigits(rawName)
+    const cleaned = sanitizeCardLabelDigits(rawName)
       .replace(/\s*\(sandbox\)\s*/ig, '')
       .replace(/cart[aã]o\s*(de\s*)?cr[eé]dito/ig, '')
       .replace(/credit\s*card/ig, '')
-      .replace(/•+\s*\d{2,4}$/g, '')
       .replace(/\s+/g, ' ')
       .trim();
 
@@ -971,10 +1034,72 @@
       }
     }
 
-    if (last4 && !new RegExp(last4 + '$').test(base)) {
-      return (base + ' ••' + last4).slice(0, 40);
-    }
     return base.slice(0, 40);
+  }
+
+  function resolveAccountOwnBrand(acc) {
+    if (!acc || typeof acc !== 'object') return 'default';
+    const fields = [acc.bankName, acc.bank, acc.institution, acc.marketingName, acc.name];
+    for (let i = 0; i < fields.length; i++) {
+      const val = decodeHtmlEntities(fields[i] || '').trim();
+      if (!val || isGenericConnectorName(val)) continue;
+      const br = resolveCardBrand(val);
+      if (br !== 'default') return br;
+    }
+    return 'default';
+  }
+
+  function deriveItemInstitution(accountsList, connectorName) {
+    const connClean = decodeHtmlEntities(connectorName || '').trim();
+    if (connClean && !isGenericConnectorName(connClean)) {
+      const connBrand = resolveCardBrand(connClean);
+      if (connBrand !== 'default' && CARD_BRAND_MAP[connBrand]) {
+        return { brand: connBrand, bank: CARD_BRAND_MAP[connBrand].bank };
+      }
+    }
+
+    const list = Array.isArray(accountsList) ? accountsList : [];
+    // 1º passo: priorizar contas BANK (conta corrente/pagamento carrega o nome oficial do banco!)
+    for (let i = 0; i < list.length; i++) {
+      const acc = list[i];
+      if (!acc || typeof acc !== 'object' || isCreditAccount(acc)) continue;
+      const br = resolveAccountOwnBrand(acc);
+      if (br !== 'default' && CARD_BRAND_MAP[br]) {
+        return { brand: br, bank: CARD_BRAND_MAP[br].bank };
+      }
+    }
+
+    // 2º passo: se todas as contas CREDIT com emissor reconhecível concordarem em uma única instituição
+    const creditBrands = new Set();
+    for (let j = 0; j < list.length; j++) {
+      const acc = list[j];
+      if (!acc || typeof acc !== 'object' || !isCreditAccount(acc)) continue;
+      const br = resolveAccountOwnBrand(acc);
+      if (br !== 'default') creditBrands.add(br);
+    }
+    if (creditBrands.size === 1) {
+      const onlyBr = Array.from(creditBrands)[0];
+      if (CARD_BRAND_MAP[onlyBr]) {
+        return { brand: onlyBr, bank: CARD_BRAND_MAP[onlyBr].bank };
+      }
+    }
+
+    // 3º passo: fallback para connectorName não genérico ou nome não genérico de conta BANK
+    if (connClean && !isGenericConnectorName(connClean)) {
+      return { brand: 'default', bank: sanitizeCardLabelDigits(connClean).slice(0, 42) };
+    }
+    for (let k = 0; k < list.length; k++) {
+      const acc = list[k];
+      if (!acc || typeof acc !== 'object' || isCreditAccount(acc)) continue;
+      const fields = [acc.bankName, acc.bank, acc.institution, acc.marketingName, acc.name];
+      for (let f = 0; f < fields.length; f++) {
+        const val = sanitizeCardLabelDigits(fields[f] || '');
+        if (val && !isGenericConnectorName(val)) {
+          return { brand: 'default', bank: val.slice(0, 42) };
+        }
+      }
+    }
+    return { brand: 'default', bank: '' };
   }
 
   function resolveEffectiveCardIssuer(acc, connectorName) {
@@ -1026,8 +1151,8 @@
       return 'cc_' + hashStr(String(acc.id)).slice(0, 14);
     }
     const rawIssuer = resolveEffectiveCardIssuer(acc, connectorName);
-    const mask = maskCardLast4Safe(acc && acc.number);
-    return 'cc_' + hashStr(rawIssuer + '|' + mask + '|' + src).slice(0, 14);
+    const last4 = extractLast4Digits(acc && acc.number);
+    return 'cc_' + hashStr(rawIssuer + '|' + last4 + '|' + src).slice(0, 14);
   }
 
   function getCardAliasEntry(cardId) {
@@ -1035,13 +1160,17 @@
     const entry = ofState.cardAliases[cardId];
     if (!entry) return null;
     if (typeof entry === 'string') {
-      return { name: entry, brand: resolveCardBrand(entry), bank: '' };
+      const cleanStr = sanitizeCardLabelDigits(entry);
+      return cleanStr ? { name: cleanStr, brand: resolveCardBrand(cleanStr), bank: '' } : null;
     }
     if (typeof entry === 'object') {
+      const cleanName = sanitizeCardLabelDigits(entry.name || '');
+      const cleanBank = sanitizeCardLabelDigits(entry.bank || '');
+      const br = (entry.brand && CARD_BRAND_MAP[entry.brand]) ? entry.brand : resolveCardBrand(cleanName + ' ' + cleanBank);
       return {
-        name: String(entry.name || '').trim(),
-        brand: String(entry.brand || '').trim(),
-        bank: String(entry.bank || '').trim()
+        name: cleanName,
+        brand: br,
+        bank: cleanBank
       };
     }
     return null;
@@ -1049,7 +1178,7 @@
 
   function buildFriendlyCardName(acc, connectorName, customAlias) {
     const rawIssuer = resolveEffectiveCardIssuer(acc, connectorName);
-    return formatFriendlyCardName(rawIssuer, acc && acc.number, customAlias);
+    return formatFriendlyCardName(rawIssuer, '', customAlias);
   }
 
   function normalizePluggyCreditCard(acc, connectorName, source, txCount) {
@@ -1057,12 +1186,28 @@
     const creditData = (acc.creditData && typeof acc.creditData === 'object') ? acc.creditData : {};
     const src = sanitizeIdPart(source || 'pluggy').toLowerCase() || 'pluggy';
     const id = computeCreditCardId(acc, connectorName, src);
-    const alias = getCardAliasEntry(id);
+    let alias = getCardAliasEntry(id);
 
     const rawIssuer = resolveEffectiveCardIssuer(acc, connectorName);
-    const cardName = formatFriendlyCardName(rawIssuer, acc.number, alias ? alias.name : '');
+    const apiBrand = resolveCardBrand(rawIssuer);
+
+    // Se alias salvo conflitar com emissor confirmado pela API, descarta o alias obsoleto
+    if (alias) {
+      const aliasBrand = (alias.brand && CARD_BRAND_MAP[alias.brand])
+        ? alias.brand
+        : resolveCardBrand((alias.name || '') + ' ' + (alias.bank || ''));
+      if (apiBrand !== 'default' && aliasBrand !== 'default' && aliasBrand !== apiBrand) {
+        alias = null;
+        if (ofState && ofState.cardAliases && ofState.cardAliases[id]) {
+          delete ofState.cardAliases[id];
+          saveOfState();
+        }
+      }
+    }
+
+    const cardName = formatFriendlyCardName(rawIssuer, '', alias ? alias.name : '');
     const detectedBrand = resolveCardBrand(cardName + ' ' + rawIssuer);
-    const brand = (alias && alias.brand) ? alias.brand : detectedBrand;
+    const brand = (alias && alias.brand && CARD_BRAND_MAP[alias.brand]) ? alias.brand : detectedBrand;
 
     let bank = '';
     if (alias && alias.bank) {
@@ -1085,7 +1230,6 @@
     const balanceCloseDate = parseFlexibleDate(creditData.balanceCloseDate || acc.balanceCloseDate) || '';
     const balanceDueDate = parseFlexibleDate(creditData.balanceDueDate || acc.balanceDueDate) || '';
     const level = decodeHtmlEntities(creditData.level || creditData.brand || acc.level || '').slice(0, 28);
-    const acctMask = maskCardLast4Safe(acc.number);
 
     return {
       id: id,
@@ -1095,7 +1239,7 @@
       bank: bank,
       brand: brand,
       level: level,
-      acctMask: acctMask,
+      acctMask: '',
       currentBill: currentBill,
       creditLimit: creditLimit !== null ? round2(Math.max(0, creditLimit)) : null,
       availableCreditLimit: availableCreditLimit !== null ? round2(Math.max(0, availableCreditLimit)) : null,
@@ -1489,6 +1633,25 @@
     const suggestInvert = Boolean(isCredit && positiveRatio >= 0.6);
 
     if (isCredit) {
+      if (isPortoBrand(bank) || isPortoBrand(fileName) || isPortoBrand(org)) {
+        return {
+          source: 'ofx',
+          label: 'Porto Bank — Cartão (Manual)',
+          accounts: [],
+          creditCards: [],
+          transactions: [],
+          cardTransactions: [],
+          investments: [],
+          loans: [],
+          realBalance: null,
+          suggestInvert: false,
+          isCreditFile: true,
+          portoCardBlocked: true,
+          ignoredCreditCount: 0,
+          ignoredCardPaymentCount: 0,
+          ignoredCardRefundCount: 0
+        };
+      }
       const cardName = buildFriendlyCardName({ bank: bank, number: acctId, name: acctName }, bank);
       const purchasesPositive = detectCardPurchasesPositive(rawTxs, positiveRatio);
       const cardTransactions = [];
@@ -1901,6 +2064,25 @@
     };
 
     if (isCard) {
+      if (isPortoBrand(bank) || isPortoBrand(fileName)) {
+        return {
+          source: 'csv',
+          label: 'Porto Bank — Cartão (Manual)',
+          accounts: [],
+          creditCards: [],
+          transactions: [],
+          cardTransactions: [],
+          investments: [],
+          loans: [],
+          realBalance: null,
+          suggestInvert: false,
+          isCreditFile: true,
+          portoCardBlocked: true,
+          ignoredCreditCount: 0,
+          ignoredCardPaymentCount: 0,
+          ignoredCardRefundCount: 0
+        };
+      }
       const firstCardCell = (rawTxs.find(function (t) { return t.rawCard; }) || {}).rawCard || metaAccount;
       const cardName = buildFriendlyCardName({ bank: bank, number: firstCardCell, name: acctName }, bank);
       const purchasesPositive = detectCardPurchasesPositive(rawTxs, positiveRatio);
@@ -2038,12 +2220,18 @@
       else if (parsed.connector && parsed.connector.name) bank = decodeHtmlEntities(parsed.connector.name).slice(0, 40);
     }
 
+    // Multi-recurso Pluggy: pré-passo para inferir instituição pelas contas irmãs (priorizando contas BANK)
+    const itemInst = deriveItemInstitution(rawAccounts, bank);
+    const itemEffectiveBank = itemInst.bank;
+    const itemEffectiveBrand = itemInst.brand;
+
     // Multi-recurso Pluggy: separar contas BANK vs contas CREDIT (cartões nunca entram no saldo em conta)
     const allowCreditCards = ofState.importCreditCards !== false;
     let ignoredCreditCount = 0;
     const creditAccountIds = new Set();
+    const portoCreditAccountIds = new Set();
     const creditCardsById = {};
-    const parsedCreditCards = [];
+    let parsedCreditCards = [];
     const accountsById = {};
     const parsedAccounts = [];
     let multiRealBal = 0;
@@ -2054,10 +2242,19 @@
         if (!acc || typeof acc !== 'object') return;
         if (isCreditAccount(acc)) {
           if (acc.id != null) creditAccountIds.add(String(acc.id));
+          const accOwnBrand = resolveAccountOwnBrand(acc);
+          const resolvedCardBrand = accOwnBrand !== 'default' ? accOwnBrand : itemEffectiveBrand;
+          // Proteção estrita: Cartão Porto permanece manual e NUNCA é importado
+          if (resolvedCardBrand === 'porto') {
+            if (acc.id != null) portoCreditAccountIds.add(String(acc.id));
+            return;
+          }
           if (allowCreditCards) {
-            const ccIssuer = !isGenericConnectorName(bank) ? bank : '';
+            const ccIssuer = (resolvedCardBrand !== 'default' && CARD_BRAND_MAP[resolvedCardBrand])
+              ? CARD_BRAND_MAP[resolvedCardBrand].bank
+              : (itemEffectiveBank || (!isGenericConnectorName(bank) ? bank : ''));
             const ccObj = normalizePluggyCreditCard(acc, ccIssuer, 'json', 0);
-            if (ccObj) {
+            if (ccObj && resolveCardBrand(ccObj.cardName + ' ' + ccObj.bank + ' ' + ccObj.brand) !== 'porto') {
               if (acc.id != null) creditCardsById[String(acc.id)] = ccObj;
               parsedCreditCards.push(ccObj);
             }
@@ -2070,7 +2267,7 @@
           ignoredCreditCount++;
           return;
         }
-        const accBank = resolveEffectiveBankName(acc, bank, 'Conta Open Finance');
+        const accBank = resolveEffectiveBankName(acc, itemEffectiveBank || bank, 'Conta Open Finance');
         const accBal = parseFlexibleNumber(acc.balance);
         if (accBal !== null) {
           multiRealBal = round2(multiRealBal + accBal);
@@ -2161,6 +2358,9 @@
         isCreditJsonTx(tx);
 
       if (isCardTx) {
+        if (txAccId != null && portoCreditAccountIds.has(String(txAccId))) {
+          return;
+        }
         if (!allowCreditCards) {
           filteredCreditTxCount++;
           return;
@@ -2201,10 +2401,16 @@
         }
 
         const linkedCard = txAccId != null ? creditCardsById[String(txAccId)] : null;
-        if (linkedCard) linkedCard.txCount++;
+        const fallbackCardIssuer = itemEffectiveBank || bank;
         const txCardName = (linkedCard && linkedCard.cardName)
           ? linkedCard.cardName
-          : buildFriendlyCardName(tx.account || { bank: bank, name: acctName, number: acctMask }, bank);
+          : buildFriendlyCardName(tx.account || { bank: fallbackCardIssuer, name: acctName }, fallbackCardIssuer);
+        const txBank = (linkedCard && linkedCard.bank) ? linkedCard.bank : fallbackCardIssuer;
+        // Proteção estrita: nunca importar compras do Cartão Porto
+        if (resolveCardBrand(txCardName + ' ' + txBank) === 'porto' || (!linkedCard && itemEffectiveBrand === 'porto')) {
+          return;
+        }
+        if (linkedCard) linkedCard.txCount++;
         const inst = extractInstallmentInfo(tx);
         const rawCat = decodeHtmlEntities(tx.category || tx.categoria || '').slice(0, 48);
 
@@ -2216,7 +2422,7 @@
           rawCategory: rawCat,
           categoria: classifyCardTxCategory(descClean, rawCat),
           cardName: txCardName,
-          bank: (linkedCard && linkedCard.bank) ? linkedCard.bank : bank,
+          bank: txBank,
           parcelaAtual: inst.parcelaAtual,
           parcelaTotal: inst.parcelaTotal,
           isPending: isPending
@@ -2269,18 +2475,28 @@
       ignoredCreditCount = 1;
     }
 
-    if (!parsedCreditCards.length && rawCardTxs.length) {
+    if (rawAccounts.length > 0) {
+      parsedCreditCards = parsedCreditCards.filter(function (cc) {
+        return cc && ((Number(cc.txCount) || 0) > 0 || (Number(cc.currentBill) || 0) > 0.005);
+      });
+    }
+    parsedCreditCards = consolidateCreditCardsList(parsedCreditCards);
+
+    if (!parsedCreditCards.length && rawCardTxs.length && itemEffectiveBrand !== 'porto' && resolveCardBrand(bank) !== 'porto') {
+      const autoBank = itemEffectiveBank || bank;
       const ccAuto = normalizePluggyCreditCard({
-        id: 'json_cc_' + hashStr(bank + '|' + acctName + '|' + acctMask).slice(0, 10),
-        bank: bank,
+        id: 'json_cc_' + hashStr(autoBank + '|' + acctName).slice(0, 10),
+        bank: autoBank,
         name: acctName,
-        number: acctMask,
+        number: '',
         balance: balance != null ? Math.abs(balance) : round2(rawCardTxs.reduce(function (s, t) { return s + t.amount; }, 0))
-      }, bank, 'json', rawCardTxs.length);
-      if (ccAuto) parsedCreditCards.push(ccAuto);
+      }, autoBank, 'json', rawCardTxs.length);
+      if (ccAuto && resolveCardBrand(ccAuto.cardName + ' ' + ccAuto.bank + ' ' + ccAuto.brand) !== 'porto') {
+        parsedCreditCards.push(ccAuto);
+      }
     }
 
-    if (!rawTxs.length && !rawCardTxs.length && !parsedCreditCards.length && !investments.length && !loans.length && ignoredCreditCount === 0 && filteredCreditTxCount === 0 && ignoredCardPaymentCount === 0 && ignoredCardRefundCount === 0) {
+    if (!rawTxs.length && !rawCardTxs.length && !parsedCreditCards.length && !investments.length && !loans.length && ignoredCreditCount === 0 && filteredCreditTxCount === 0 && ignoredCardPaymentCount === 0 && ignoredCardRefundCount === 0 && portoCreditAccountIds.size === 0) {
       throw new Error('Nenhuma transação, cartão, investimento ou empréstimo válido encontrado no JSON.');
     }
 
@@ -2320,6 +2536,7 @@
       realBalance: finalRealBalance,
       suggestInvert: false,
       isCreditFile: isCreditFile,
+      portoCardBlocked: portoCreditAccountIds.size > 0 || (isSingleCreditFile && (itemEffectiveBrand === 'porto' || isPortoBrand(bank))),
       ignoredCreditCount: ignoredCreditCount,
       ignoredCardPaymentCount: ignoredCardPaymentCount,
       ignoredCardRefundCount: ignoredCardRefundCount
@@ -2346,12 +2563,13 @@
     const existingRuleIdSet = new Set(existingRules.map(function (r) { return String(r.id || ''); }));
 
     // Conta ocorrências semânticas existentes no Financeiro (cross-device via Sheets), separando entrada vs saída
-    const semanticExistingCount = {};
+    const semanticExistingRules = {};
     existingRules.forEach(function (r) {
       if (!r) return;
       const dir = r.pilar === 'entrada' ? 'in' : 'out';
       const key = String(r.startDate || '').slice(0, 10) + '|' + dir + '|' + Math.round(Math.abs(Number(r.amount) || 0) * 100) + '|' + normalizeDescKey(r.desc);
-      semanticExistingCount[key] = (semanticExistingCount[key] || 0) + 1;
+      if (!semanticExistingRules[key]) semanticExistingRules[key] = [];
+      semanticExistingRules[key].push(String(r.id || ''));
     });
 
     // Conta externalIds no lote para só confiar quando únicos
@@ -2397,7 +2615,9 @@
       detId = sanitizeIdPart(detId).slice(0, 48);
 
       const inRulesById = existingRuleIdSet.has(detId);
-      const inRulesByFp = (semanticExistingCount[dayKey] || 0) > idxInDay;
+      const fpMatches = semanticExistingRules[dayKey] || [];
+      const inRulesByFp = fpMatches.length > idxInDay;
+      const matchedRuleId = (!inRulesById && inRulesByFp) ? (fpMatches[idxInDay] || '') : '';
       const isDuplicate = inRulesById || inRulesByFp;
 
       const cls = classifyBrazilianTx(tx.desc, signedAmount, tx.rawCategory);
@@ -2418,6 +2638,8 @@
         rawCategory: tx.rawCategory || '',
         isFuturePending: isFuturePending,
         status: txStatus,
+        inRulesById: inRulesById,
+        matchedRuleId: matchedRuleId,
         isDuplicate: isDuplicate,
         dupReason: inRulesById ? 'Já importado' : (inRulesByFp ? 'Já no Financeiro' : ''),
         selected: !isDuplicate
@@ -2454,23 +2676,28 @@
     const existingRules = (b && b.getState && Array.isArray(b.getState().rules)) ? b.getState().rules : [];
     const existingRuleIdSet = new Set(existingRules.map(function (r) { return String(r.id || ''); }));
 
-    const exactCardFpCount = {};
+    const exactCardFpRules = {};
     const pendingCardRules = [];
     existingRules.forEach(function (r) {
       if (!r || r.pilar !== 'cartao') return;
-      const cardKey = normalizeDescKey(String(r.cardName || ''));
+      const cleanExistingCard = formatFriendlyCardName(r.cardName || '', '', '');
+      const cardKey = normalizeDescKey(cleanExistingCard);
+      const cardBrand = resolveCardBrand(cleanExistingCard + ' ' + String(r.cardName || ''));
       const cents = Math.round(Math.abs(Number(r.amount) || 0) * 100);
       const pTot = Math.max(1, parseInt(r.parcelaTotal || r.installments, 10) || 1);
       const pCur = pTot > 1 ? Math.min(pTot, Math.max(1, parseInt(r.parcelaAtual, 10) || 1)) : 1;
       const fp = String(r.startDate || '').slice(0, 10) + '|' + cents + '|' + cardKey + '|' + normalizeDescKey(r.desc) + '|' + pCur + '/' + pTot;
-      exactCardFpCount[fp] = (exactCardFpCount[fp] || 0) + 1;
+      if (!exactCardFpRules[fp]) exactCardFpRules[fp] = [];
+      exactCardFpRules[fp].push(String(r.id || ''));
 
       if (String(r.status || '').toLowerCase() === 'previsto') {
         pendingCardRules.push({
           id: String(r.id),
           date: String(r.startDate || '').slice(0, 10),
           cents: cents,
+          cardName: cleanExistingCard,
           cardKey: cardKey,
+          brand: cardBrand,
           desc: String(r.desc || ''),
           parcelaAtual: pCur,
           parcelaTotal: pTot
@@ -2502,8 +2729,9 @@
       const tx = entry.tx;
       const absAmount = round2(Math.abs(Number(tx.amount) || 0));
       const cents = Math.round(absAmount * 100);
-      const cardName = String(tx.cardName || tx.bank || 'Cartão').trim().slice(0, 40);
+      const cardName = formatFriendlyCardName(tx.cardName || tx.bank || 'Cartão', '', '');
       const cardKey = normalizeDescKey(cardName);
+      const txBrand = resolveCardBrand(cardName + ' ' + (tx.bank || ''));
       const pTot = Math.max(1, parseInt(tx.parcelaTotal, 10) || 1);
       const pCur = pTot > 1 ? Math.min(pTot, Math.max(1, parseInt(tx.parcelaAtual, 10) || 1)) : 1;
       const normDesc = normalizeDescKey(tx.desc);
@@ -2523,17 +2751,23 @@
       detId = sanitizeIdPart(detId).slice(0, 48);
 
       const inRulesById = existingRuleIdSet.has(detId);
-      const inRulesByFp = (exactCardFpCount[fpBase] || 0) > idxInDay;
+      const fpMatches = exactCardFpRules[fpBase] || [];
+      const inRulesByFp = fpMatches.length > idxInDay;
+      const matchedRuleId = (!inRulesById && inRulesByFp) ? (fpMatches[idxInDay] || '') : '';
       let isDuplicate = inRulesById || inRulesByFp;
       let dupReason = inRulesById ? 'Já importado' : (inRulesByFp ? 'Já no Financeiro' : '');
       let replacesRuleId = '';
       let isPendingUpgrade = false;
 
-      // Nível 3: upgrade PENDING -> POSTED (±3 dias, mesmos centavos e parcela, descrição compatível)
+      // Nível 3: upgrade PENDING -> POSTED (±3 dias, mesma instituição/cartão, mesmos centavos e parcela, descrição compatível)
       if (!isDuplicate && !tx.isPending) {
         for (let p = 0; p < pendingCardRules.length; p++) {
           const cand = pendingCardRules[p];
           if (claimedPendingIds.has(cand.id)) continue;
+          const sameInstitution = (txBrand !== 'default' && cand.brand !== 'default')
+            ? (cand.brand === txBrand)
+            : (cand.cardKey === cardKey);
+          if (!sameInstitution) continue;
           if (cand.cents !== cents) continue;
           if (cand.parcelaTotal !== pTot || cand.parcelaAtual !== pCur) continue;
           if (daysBetweenIso(cand.date, tx.date) > 3) continue;
@@ -2556,7 +2790,7 @@
         absAmount: absAmount,
         desc: tx.desc,
         cardName: cardName,
-        brand: resolveCardBrand(cardName + ' ' + (tx.bank || '')),
+        brand: txBrand,
         bank: tx.bank || '',
         pilar: 'cartao',
         categoria: categoria,
@@ -2564,6 +2798,8 @@
         parcelaTotal: pTot,
         isPending: isPending,
         status: isPending ? 'previsto' : 'efetivado',
+        inRulesById: inRulesById,
+        matchedRuleId: matchedRuleId,
         isDuplicate: isDuplicate,
         isPendingUpgrade: isPendingUpgrade,
         replacesRuleId: replacesRuleId,
@@ -2904,18 +3140,35 @@
         const accJson = await accRes.json();
         const accountsList = Array.isArray(accJson && accJson.results) ? accJson.results : [];
 
+        // Pré-passo: inferir instituição pelas contas irmãs do mesmo itemId (priorizando contas BANK)
+        const itemInst = deriveItemInstitution(accountsList, connectorName);
+        const itemEffectiveBank = itemInst.bank;
+        const itemEffectiveBrand = itemInst.brand;
+
         for (let a = 0; a < accountsList.length; a++) {
           const acc = accountsList[a];
           if (!acc || !acc.id) continue;
 
           if (isCreditAccount(acc)) {
+            const accOwnBrand = resolveAccountOwnBrand(acc);
+            const resolvedCardBrand = accOwnBrand !== 'default' ? accOwnBrand : itemEffectiveBrand;
+            // Proteção estrita: Cartão Porto permanece manual e NUNCA é importado/alterado
+            if (resolvedCardBrand === 'porto') {
+              continue;
+            }
             if (!allowCreditCards) {
               ignoredCreditCount++;
               continue;
             }
-            const ccPreviewNorm = normalizePluggyCreditCard(acc, connectorName, 'pluggy', 0);
-            const cardName = ccPreviewNorm ? ccPreviewNorm.cardName : buildFriendlyCardName(acc, connectorName);
-            const cardBank = ccPreviewNorm ? ccPreviewNorm.bank : resolveEffectiveBankName(acc, connectorName, cardName);
+            const effectiveIssuer = (resolvedCardBrand !== 'default' && CARD_BRAND_MAP[resolvedCardBrand])
+              ? CARD_BRAND_MAP[resolvedCardBrand].bank
+              : (itemEffectiveBank || connectorName);
+            const ccPreviewNorm = normalizePluggyCreditCard(acc, effectiveIssuer, 'pluggy', 0);
+            if (ccPreviewNorm && resolveCardBrand(ccPreviewNorm.cardName + ' ' + ccPreviewNorm.bank + ' ' + ccPreviewNorm.brand) === 'porto') {
+              continue;
+            }
+            const cardName = ccPreviewNorm ? ccPreviewNorm.cardName : buildFriendlyCardName(acc, effectiveIssuer);
+            const cardBank = ccPreviewNorm ? ccPreviewNorm.bank : resolveEffectiveBankName(acc, effectiveIssuer, cardName);
             let cardTxList = [];
             try {
               cardTxList = await fetchPluggyAccountTransactions(acc.id, cardName);
@@ -2925,6 +3178,7 @@
             }
 
             let validCardTxCount = 0;
+            const thisCardTxs = [];
             cardTxList.forEach(function (tx) {
               if (!tx) return;
               const dateIso = parseFlexibleDate(tx.date);
@@ -2953,7 +3207,7 @@
               const inst = extractInstallmentInfo(tx);
               const rawCat = decodeHtmlEntities(tx.category || '').slice(0, 48);
               validCardTxCount++;
-              collectedCardTxs.push({
+              thisCardTxs.push({
                 date: dateIso,
                 amount: round2(Math.abs(amt)),
                 desc: descClean,
@@ -2968,6 +3222,12 @@
               });
             });
 
+            // Ignorar contas CREDIT inativas/zeradas (0 compras e fatura R$ 0,00)
+            if (validCardTxCount === 0 && (!ccPreviewNorm || ccPreviewNorm.currentBill <= 0.005)) {
+              continue;
+            }
+
+            thisCardTxs.forEach(function (ctx) { collectedCardTxs.push(ctx); });
             if (ccPreviewNorm) {
               ccPreviewNorm.txCount = validCardTxCount;
               collectedCreditCards.push(ccPreviewNorm);
@@ -2980,13 +3240,15 @@
             continue;
           }
 
-          const bankName = resolveEffectiveBankName(acc, connectorName, 'Conta Pluggy');
+          const bankName = resolveEffectiveBankName(acc, itemEffectiveBank || connectorName, 'Conta Pluggy');
+          const bankBrand = resolveCardBrand(bankName + ' ' + itemEffectiveBank);
           const bal = parseFlexibleNumber(acc.balance);
 
           // 3. Buscar transações de conta BANK via /v2/transactions (paginação por cursor)
           const txList = await fetchPluggyAccountTransactions(acc.id, bankName);
 
           let validTxCount = 0;
+          const thisAccTxs = [];
           txList.forEach(function (tx) {
             if (!tx) return;
             const dateIso = parseFlexibleDate(tx.date);
@@ -3006,7 +3268,7 @@
             else if (tType === 'CREDIT') amt = Math.abs(amt);
 
             validTxCount++;
-            collectedTxs.push({
+            thisAccTxs.push({
               date: dateIso,
               amount: amt,
               desc: decodeHtmlEntities(tx.description || tx.descriptionRaw || 'Transação Pluggy').slice(0, 140),
@@ -3016,6 +3278,13 @@
               isFuturePending: isFuturePending
             });
           });
+
+          // Ignorar conta BANK vazia do Porto Bank (0 transações e saldo 0/null)
+          if (bankBrand === 'porto' && validTxCount === 0 && (bal === null || Math.abs(bal) <= 0.005)) {
+            continue;
+          }
+
+          thisAccTxs.forEach(function (atx) { collectedTxs.push(atx); });
 
           if (bal !== null) {
             totalRealBalance = round2(totalRealBalance + bal);
@@ -3060,7 +3329,7 @@
             }
             const invJson = await invRes.json();
             const invResults = Array.isArray(invJson && invJson.results) ? invJson.results : [];
-            const fallbackInvInst = !isGenericConnectorName(connectorName) ? connectorName : '';
+            const fallbackInvInst = itemEffectiveBank || (!isGenericConnectorName(connectorName) ? connectorName : '');
             invResults.forEach(function (inv) {
               const norm = normalizePluggyInvestment(inv, fallbackInvInst || 'Meu Pluggy', 'pluggy');
               if (norm) collectedInvestments.push(norm);
@@ -3091,7 +3360,7 @@
             }
             const loanJson = await loanRes.json();
             const loanResults = Array.isArray(loanJson && loanJson.results) ? loanJson.results : [];
-            const fallbackLoanInst = !isGenericConnectorName(connectorName) ? connectorName : '';
+            const fallbackLoanInst = itemEffectiveBank || (!isGenericConnectorName(connectorName) ? connectorName : '');
             loanResults.forEach(function (ln) {
               const norm = normalizePluggyLoan(ln, fallbackLoanInst || 'Meu Pluggy', 'pluggy');
               if (norm) collectedLoans.push(norm);
@@ -3102,7 +3371,9 @@
         } catch (e) {}
       }
 
-      if (!collectedAccounts.length && !collectedCreditCards.length && !collectedTxs.length && !collectedCardTxs.length && !collectedInvestments.length && !collectedLoans.length) {
+      const consolidatedCards = consolidateCreditCardsList(collectedCreditCards);
+
+      if (!collectedAccounts.length && !consolidatedCards.length && !collectedTxs.length && !collectedCardTxs.length && !collectedInvestments.length && !collectedLoans.length) {
         if (ignoredCreditCount > 0) {
           setPluggyStatus(
             'err',
@@ -3117,7 +3388,7 @@
       const summaryParts = [];
       if (collectedAccounts.length) summaryParts.push(collectedAccounts.length + ' conta(s)');
       if (collectedTxs.length) summaryParts.push(collectedTxs.length + ' lanç.');
-      if (collectedCreditCards.length) summaryParts.push(collectedCreditCards.length + ' cartão(ões)');
+      if (consolidatedCards.length) summaryParts.push(consolidatedCards.length + ' cartão(ões)');
       if (collectedCardTxs.length) summaryParts.push(collectedCardTxs.length + ' compra(s) cartão');
       if (collectedInvestments.length) summaryParts.push(collectedInvestments.length + ' invest.');
       if (collectedLoans.length) summaryParts.push(collectedLoans.length + ' emprést.');
@@ -3130,7 +3401,7 @@
         source: 'pluggy',
         label: 'Meu Pluggy (desde ' + formatDateBR(fromDate) + ')',
         accounts: collectedAccounts,
-        creditCards: collectedCreditCards,
+        creditCards: consolidatedCards,
         transactions: collectedTxs,
         cardTransactions: collectedCardTxs,
         investments: collectedInvestments,
@@ -3289,15 +3560,15 @@
     });
 
     const rawSandboxCardTxs = [
-      { id: 'sbx_cc_' + ymTag + '_nu_1', date: dayClamped(2), amount: 289.90, type: 'DEBIT', status: 'POSTED', description: 'Amazon.com.br — Teclado Mecânico', category: 'Online Shopping', cardName: 'Nubank ••9911', bank: 'Nubank', creditCardMetadata: { installmentNumber: 3, totalInstallments: 6 } },
-      { id: 'sbx_cc_' + ymTag + '_nu_2', date: dayClamped(4), amount: 64.50, type: 'DEBIT', status: 'POSTED', description: 'iFood *Burger Gourmet', category: 'Restaurants', cardName: 'Nubank ••9911', bank: 'Nubank' },
-      { id: 'sbx_cc_' + ymTag + '_nu_3', date: dayClamped(7), amount: 34.90, type: 'DEBIT', status: 'POSTED', description: 'Spotify Premium Família', category: 'Streaming', cardName: 'Nubank ••9911', bank: 'Nubank' },
-      { id: 'sbx_cc_' + ymTag + '_nu_pay', date: dayClamped(5), amount: -985.50, type: 'CREDIT', status: 'POSTED', description: 'Pagamento recebido — Fatura Nubank', category: 'Credit Card Payment', cardName: 'Nubank ••9911', bank: 'Nubank' },
-      { id: 'sbx_cc_' + ymTag + '_it_1', date: dayClamped(3), amount: 428.40, type: 'DEBIT', status: 'POSTED', description: 'Pão de Açúcar Supermercado', category: 'Groceries', cardName: 'Itaú ••4420', bank: 'Itaú' },
-      { id: 'sbx_cc_' + ymTag + '_it_2', date: dayClamped(6), amount: 185.00, type: 'DEBIT', status: 'POSTED', description: 'Posto Shell Select Combustível', category: 'Fuel', cardName: 'Itaú ••4420', bank: 'Itaú' },
-      { id: 'sbx_cc_' + ymTag + '_it_3', date: dayClamped(10), amount: 119.90, type: 'DEBIT', status: 'PENDING', description: 'Drogasil Farmácia Centro', category: 'Pharmacy', cardName: 'Itaú ••4420', bank: 'Itaú' },
-      { id: 'sbx_cc_' + ymTag + '_mp_1', date: dayClamped(5), amount: 249.50, type: 'DEBIT', status: 'POSTED', description: 'Mercado Livre *Eletrônicos 2/4', category: 'Shopping', cardName: 'Mercado Pago ••7731', bank: 'Mercado Pago', creditCardMetadata: { installmentNumber: 2, totalInstallments: 4 } },
-      { id: 'sbx_cc_' + ymTag + '_mp_2', date: dayClamped(8), amount: 48.90, type: 'DEBIT', status: 'POSTED', description: 'Uber *Trip Aeroporto', category: 'Transportation', cardName: 'Mercado Pago ••7731', bank: 'Mercado Pago' }
+      { id: 'sbx_cc_' + ymTag + '_nu_1', date: dayClamped(2), amount: 289.90, type: 'DEBIT', status: 'POSTED', description: 'Amazon.com.br — Teclado Mecânico', category: 'Online Shopping', cardName: 'Nubank', bank: 'Nubank', creditCardMetadata: { installmentNumber: 3, totalInstallments: 6 } },
+      { id: 'sbx_cc_' + ymTag + '_nu_2', date: dayClamped(4), amount: 64.50, type: 'DEBIT', status: 'POSTED', description: 'iFood *Burger Gourmet', category: 'Restaurants', cardName: 'Nubank', bank: 'Nubank' },
+      { id: 'sbx_cc_' + ymTag + '_nu_3', date: dayClamped(7), amount: 34.90, type: 'DEBIT', status: 'POSTED', description: 'Spotify Premium Família', category: 'Streaming', cardName: 'Nubank', bank: 'Nubank' },
+      { id: 'sbx_cc_' + ymTag + '_nu_pay', date: dayClamped(5), amount: -985.50, type: 'CREDIT', status: 'POSTED', description: 'Pagamento recebido — Fatura Nubank', category: 'Credit Card Payment', cardName: 'Nubank', bank: 'Nubank' },
+      { id: 'sbx_cc_' + ymTag + '_it_1', date: dayClamped(3), amount: 428.40, type: 'DEBIT', status: 'POSTED', description: 'Pão de Açúcar Supermercado', category: 'Groceries', cardName: 'Itaú', bank: 'Itaú' },
+      { id: 'sbx_cc_' + ymTag + '_it_2', date: dayClamped(6), amount: 185.00, type: 'DEBIT', status: 'POSTED', description: 'Posto Shell Select Combustível', category: 'Fuel', cardName: 'Itaú', bank: 'Itaú' },
+      { id: 'sbx_cc_' + ymTag + '_it_3', date: dayClamped(10), amount: 119.90, type: 'DEBIT', status: 'PENDING', description: 'Drogasil Farmácia Centro', category: 'Pharmacy', cardName: 'Itaú', bank: 'Itaú' },
+      { id: 'sbx_cc_' + ymTag + '_mp_1', date: dayClamped(5), amount: 249.50, type: 'DEBIT', status: 'POSTED', description: 'Mercado Livre *Eletrônicos 2/4', category: 'Shopping', cardName: 'Mercado Pago', bank: 'Mercado Pago', creditCardMetadata: { installmentNumber: 2, totalInstallments: 4 } },
+      { id: 'sbx_cc_' + ymTag + '_mp_2', date: dayClamped(8), amount: 48.90, type: 'DEBIT', status: 'POSTED', description: 'Uber *Trip Aeroporto', category: 'Transportation', cardName: 'Mercado Pago', bank: 'Mercado Pago' }
     ];
 
     const cardTransactions = [];
@@ -3838,7 +4109,6 @@
                   '<span class="of-badge of-badge-muted">' + esc(inv.typeLabel) + '</span>' +
                   (inv.code ? '<span class="of-badge of-badge-purple">' + esc(inv.code) + '</span>' : '') +
                   (rateTxt ? '<span>&bull; ' + esc(rateTxt) + '</span>' : '') +
-                  (inv.acctMask ? '<span>&bull; ' + esc(inv.acctMask) + '</span>' : '') +
                   syncBadge +
                 '</div>' +
               '</div>' +
@@ -3883,7 +4153,6 @@
                 '<div class="of-tx-desc" title="' + esc(ln.name) + '">' + esc(ln.name) + '</div>' +
                 '<div class="of-tx-meta">' +
                   '<span>' + esc(ln.institution) + '</span>' +
-                  (ln.contractMask ? '<span>&bull; ' + esc(ln.contractMask) + '</span>' : '') +
                   (ln.totalInstallments > 0 ? '<span class="of-badge of-badge-muted">' + esc(ln.paidInstallments + '/' + ln.totalInstallments + ' pagas (' + pct + '%)') + '</span>' : '') +
                   '<span>&bull; Próx. venc.: ' + esc(formatDateBR(ln.nextDueDate)) + '</span>' +
                   (ln.cetAnnual ? '<span>&bull; CET ' + esc(String(ln.cetAnnual).replace('.', ',')) + '% a.a.</span>' : '') +
@@ -4175,15 +4444,28 @@
   function upsertCreditCards(newCards) {
     if (!Array.isArray(newCards) || !newCards.length) return;
     if (!Array.isArray(ofState.creditCards)) ofState.creditCards = [];
-    newCards.forEach(function (cc) {
+    const incoming = consolidateCreditCardsList(newCards);
+    incoming.forEach(function (cc) {
       if (!cc || !cc.id) return;
-      const idx = ofState.creditCards.findIndex(function (x) { return x.id === cc.id; });
+      if (isPortoBrand((cc.cardName || '') + ' ' + (cc.bank || '') + ' ' + (cc.brand || ''))) return;
+      const ccBrand = (cc.brand && CARD_BRAND_MAP[cc.brand]) ? cc.brand : resolveCardBrand(cc.cardName + ' ' + cc.bank);
+      const ccNameKey = normalizeDescKey(cc.cardName);
+      let idx = ofState.creditCards.findIndex(function (x) { return x && x.id === cc.id; });
+      if (idx < 0) {
+        idx = ofState.creditCards.findIndex(function (x) {
+          if (!x) return false;
+          const xBrand = (x.brand && CARD_BRAND_MAP[x.brand]) ? x.brand : resolveCardBrand((x.cardName || '') + ' ' + (x.bank || ''));
+          if (ccBrand !== 'default' && xBrand === ccBrand) return true;
+          return normalizeDescKey(x.cardName || x.name || '') === ccNameKey;
+        });
+      }
       if (idx >= 0) {
-        ofState.creditCards[idx] = { ...ofState.creditCards[idx], ...cc };
+        ofState.creditCards[idx] = { ...ofState.creditCards[idx], ...cc, acctMask: '' };
       } else {
-        ofState.creditCards.unshift(cc);
+        ofState.creditCards.unshift({ ...cc, acctMask: '' });
       }
     });
+    ofState.creditCards = consolidateCreditCardsList(ofState.creditCards);
   }
 
   function upsertInvestments(newInvestments) {
@@ -4220,18 +4502,15 @@
 
     const nowIso = new Date().toISOString();
 
-    // 1. Importar transações selecionadas de Conta Corrente
+    // 1. Importar transações selecionadas de Conta Corrente (replaceExistingIds: true evita duplicação em "Selecionar todos")
     const selectedTxs = (rows || []).filter(function (r) { return r.selected; });
-    const usedIds = new Set((b.getState().rules || []).map(function (ex) { return String(ex.id || ''); }));
-    const tsTag = Date.now().toString(36).slice(-4);
-    const rulesToImport = selectedTxs.map(function (r, idx) {
-      let finalId = r.id;
-      if (usedIds.has(finalId)) {
-        finalId = sanitizeIdPart(r.id.slice(0, 36) + '_' + tsTag + '_' + idx).slice(0, 48);
-      }
-      usedIds.add(finalId);
-      return {
-        id: finalId,
+    const batchTxIds = new Set();
+    const rulesToImport = [];
+    selectedTxs.forEach(function (r) {
+      if (!r || !r.id || batchTxIds.has(r.id)) return;
+      batchTxIds.add(r.id);
+      rulesToImport.push({
+        id: r.id,
         pilar: r.pilar,
         desc: r.desc,
         amount: r.absAmount,
@@ -4240,11 +4519,12 @@
         installments: 1,
         categoria: r.categoria || r.pilar,
         status: r.status || (r.date <= getTodayStr() ? 'efetivado' : 'previsto'),
+        replacesRuleId: (!r.inRulesById && r.matchedRuleId) ? r.matchedRuleId : '',
         criadoEm: nowIso
-      };
+      });
     });
 
-    const txResult = b.importRules(rulesToImport, { silent: true });
+    const txResult = b.importRules(rulesToImport, { silent: true, replaceExistingIds: true });
 
     selectedTxs.forEach(function (r) {
       ofState.importedIds[r.id] = {
@@ -4254,16 +4534,16 @@
       };
     });
 
-    // 1b. Importar compras selecionadas de Cartão de Crédito (pilar 'cartao' — signed = 0, não altera saldo em conta)
+    // 1b. Importar compras selecionadas de Cartão de Crédito (pilar 'cartao' — signed = 0, atualiza in-place sem duplicar)
     const selectedCcTxs = (ccRows || []).filter(function (r) { return r.selected; });
-    const cardRulesToImport = selectedCcTxs.map(function (r, idx) {
-      let finalId = r.id;
-      if (!r.replacesRuleId && usedIds.has(finalId)) {
-        finalId = sanitizeIdPart(r.id.slice(0, 36) + '_' + tsTag + '_' + idx).slice(0, 48);
-      }
-      usedIds.add(finalId);
-      return {
-        id: finalId,
+    const batchCcIds = new Set();
+    const cardRulesToImport = [];
+    selectedCcTxs.forEach(function (r) {
+      if (!r || !r.id || batchCcIds.has(r.id)) return;
+      if (isPortoBrand((r.cardName || '') + ' ' + (r.bank || ''))) return;
+      batchCcIds.add(r.id);
+      cardRulesToImport.push({
+        id: r.id,
         pilar: 'cartao',
         desc: r.desc,
         amount: r.absAmount,
@@ -4273,14 +4553,14 @@
         parcelaTotal: r.parcelaTotal > 1 ? r.parcelaTotal : 1,
         parcelaAtual: r.parcelaTotal > 1 ? r.parcelaAtual : 1,
         categoria: r.categoria || 'Outros',
-        cardName: r.cardName || 'Cartão',
+        cardName: formatFriendlyCardName(r.cardName || r.bank || 'Cartão', '', ''),
         status: r.isPending ? 'previsto' : 'efetivado',
-        replacesRuleId: r.replacesRuleId || '',
+        replacesRuleId: r.replacesRuleId || ((!r.inRulesById && r.matchedRuleId) ? r.matchedRuleId : ''),
         criadoEm: nowIso
-      };
+      });
     });
 
-    const ccResult = b.importRules(cardRulesToImport, { silent: true });
+    const ccResult = b.importRules(cardRulesToImport, { silent: true, replaceExistingIds: true });
 
     selectedCcTxs.forEach(function (r) {
       ofState.importedIds[r.id] = {
@@ -4584,6 +4864,20 @@
           (Array.isArray(parsed.creditCards) && parsed.creditCards.length > 0);
         const isOnlyCredit = Boolean(parsed.isCreditFile) && !hasInvOrLoan && !(Array.isArray(parsed.transactions) && parsed.transactions.length > 0);
 
+        const hasTxs = Array.isArray(parsed.transactions) && parsed.transactions.length > 0;
+        const hasAllowedCardData = ofState.importCreditCards !== false && hasCardData;
+        const hasBankAccountsWithBal = Array.isArray(parsed.accounts) && parsed.accounts.some(function (a) {
+          return a && !isCreditAccount(a) && a.balance !== null && a.balance !== undefined;
+        });
+
+        if (parsed.portoCardBlocked && !hasTxs && !hasAllowedCardData && !hasInvOrLoan && !hasBankAccountsWithBal) {
+          showLocalFeedback(
+            'err',
+            '🛡️ Fatura do Cartão Porto Bank não importada ("' + file.name + '"): o Cartão Porto é gerido manualmente no Financeiro (apenas pagamentos via Pix na conta corrente são importados).'
+          );
+          return;
+        }
+
         if (ofState.importCreditCards === false && isOnlyCredit) {
           showLocalFeedback(
             'err',
@@ -4596,11 +4890,6 @@
           parsed.creditCards = [];
         }
 
-        const hasTxs = Array.isArray(parsed.transactions) && parsed.transactions.length > 0;
-        const hasAllowedCardData = ofState.importCreditCards !== false && hasCardData;
-        const hasBankAccountsWithBal = Array.isArray(parsed.accounts) && parsed.accounts.some(function (a) {
-          return a && !isCreditAccount(a) && a.balance !== null && a.balance !== undefined;
-        });
         if (!hasTxs && !hasAllowedCardData && !hasInvOrLoan && !hasBankAccountsWithBal) {
           if (parsed.ignoredCreditCount > 0) {
             showLocalFeedback('err', '🛡️ Este arquivo continha apenas conta(s) de Cartão de Crédito, que foram ignoradas conforme sua preferência.');
@@ -4727,7 +5016,7 @@
               '<div class="of-acc-top">' +
                 '<div>' +
                   '<div class="of-acc-bank">' + esc(acc.bank || 'Conta') + '</div>' +
-                  '<div class="of-acc-sub">' + esc((acc.name || 'Conta Corrente') + (acc.acctMask ? ' • ' + acc.acctMask : '')) + '</div>' +
+                  '<div class="of-acc-sub">' + esc(acc.name || 'Conta Corrente') + '</div>' +
                 '</div>' +
                 '<span class="of-badge of-badge-muted">' + esc(srcTag) + '</span>' +
               '</div>' +
@@ -4762,7 +5051,9 @@
           '</div>';
       } else {
         ccListEl.innerHTML = creditCards.map(function (cc) {
-          const brand = esc(cc.brand || resolveCardBrand(cc.cardName || cc.bank));
+          const cardDisplay = sanitizeCardLabelDigits(cc.cardName || cc.bank || 'Cartão') || 'Cartão';
+          const bankDisplay = sanitizeCardLabelDigits(cc.bank || '');
+          const brand = esc(cc.brand || resolveCardBrand(cardDisplay + ' ' + bankDisplay));
           const hasLimit = cc.creditLimit !== null && cc.creditLimit !== undefined && Number(cc.creditLimit) > 0;
           const usedPct = hasLimit
             ? Math.max(0, Math.min(100, Math.round((Number(cc.currentBill || 0) / Number(cc.creditLimit)) * 100)))
@@ -4770,13 +5061,17 @@
           const datesParts = [];
           if (cc.balanceCloseDate) datesParts.push('Fecha: ' + formatDateBR(cc.balanceCloseDate));
           if (cc.balanceDueDate) datesParts.push('Vence: ' + formatDateBR(cc.balanceDueDate));
+          const subParts = [
+            (bankDisplay && bankDisplay.toLowerCase() !== cardDisplay.toLowerCase()) ? bankDisplay : '',
+            cc.level || ''
+          ].filter(Boolean);
           return (
             '<div class="of-acc-card is-credit-card" data-card-brand="' + brand + '">' +
               '<div>' +
                 '<div class="of-acc-top">' +
                   '<div>' +
-                    '<div class="of-acc-bank">💳 ' + esc(cc.cardName || cc.bank || 'Cartão') + '</div>' +
-                    '<div class="of-acc-sub">' + esc([cc.bank, cc.level].filter(Boolean).join(' • ') || 'Cartão de Crédito') + '</div>' +
+                    '<div class="of-acc-bank">💳 ' + esc(cardDisplay) + '</div>' +
+                    '<div class="of-acc-sub">' + esc(subParts.join(' • ') || 'Cartão de Crédito') + '</div>' +
                   '</div>' +
                   '<span class="of-badge of-badge-muted">' + esc(srcLabels[cc.source] || 'Cartão') + '</span>' +
                 '</div>' +
@@ -4842,7 +5137,7 @@
                   '<div>' +
                     '<div class="of-acc-bank">' + esc(inv.name) + '</div>' +
                     '<div class="of-acc-sub">' +
-                      esc(inv.institution + (inv.acctMask ? ' • ' + inv.acctMask : '')) +
+                      esc(inv.institution) +
                     '</div>' +
                   '</div>' +
                   '<span class="of-badge of-badge-blue">' + esc(inv.typeLabel || 'Investimento') + '</span>' +
@@ -4898,7 +5193,7 @@
                 '<div class="of-acc-top">' +
                   '<div>' +
                     '<div class="of-acc-bank">' + esc(ln.name) + '</div>' +
-                    '<div class="of-acc-sub">' + esc(ln.institution + (ln.contractMask ? ' • ' + ln.contractMask : '')) + '</div>' +
+                    '<div class="of-acc-sub">' + esc(ln.institution) + '</div>' +
                   '</div>' +
                   (ln.cetAnnual
                     ? '<span class="of-badge of-badge-amber">CET ' + esc(String(ln.cetAnnual).replace('.', ',')) + '% a.a.</span>'
@@ -4941,19 +5236,22 @@
     const card = cards.find(function (c) { return c && c.id === cardId; });
     if (!card) return;
 
-    const currentName = String(card.cardName || card.name || card.bank || 'Cartão').trim();
-    const currentBrand = CARD_BRAND_MAP[card.brand] ? card.brand : resolveCardBrand(currentName + ' ' + (card.bank || ''));
-    const last4 = extractLast4Digits(card.acctMask || currentName);
+    const currentName = sanitizeCardLabelDigits(card.cardName || card.name || card.bank || 'Cartão') || 'Cartão';
+    const detectedBrand = OF_SYNC_CARD_BRAND_MAP[card.brand]
+      ? card.brand
+      : resolveCardBrand(currentName + ' ' + (card.bank || ''));
+    const currentBrand = OF_SYNC_CARD_BRAND_MAP[detectedBrand] ? detectedBrand : 'nubank';
+    const initialMeta = OF_SYNC_CARD_BRAND_MAP[currentBrand];
 
-    const brandOptsHtml = CARD_BRAND_OPTIONS.map(function (opt) {
+    const brandOptsHtml = OF_SYNC_CARD_BRAND_OPTIONS.map(function (opt) {
       return '<option value="' + esc(opt.value) + '"' + (opt.value === currentBrand ? ' selected' : '') + '>' + esc(opt.label) + '</option>';
     }).join('');
 
     const bodyEl = openModal(
-      'Editar Cartão — Nome & Cor',
-      '<p class="of-card-sub" style="margin-bottom:10px">Personalize o emissor (cor da pill) e o nome exibido em <strong>Previsão Dia a Dia</strong>, filtros e <strong>Google Sheets</strong>. A preferência fica salva para próximas sincronizações.</p>' +
+      'Editar Cartão — Emissor & Cor',
+      '<p class="of-card-sub" style="margin-bottom:10px">Escolha a instituição deste cartão sincronizado (<strong>Nubank</strong>, <strong>Mercado Pago</strong> ou <strong>Itaú</strong>; o Cartão Porto permanece manual). A preferência fica salva para próximas sincronizações.</p>' +
       '<div class="of-edit-card-preview" id="ofEditCardPreview" data-card-brand="' + esc(currentBrand) + '">' +
-        '<span class="card-pill cc-pill" id="ofEditCardPreviewPill" data-card-brand="' + esc(currentBrand) + '">💳 ' + esc(currentName) + '</span>' +
+        '<span class="card-pill cc-pill" id="ofEditCardPreviewPill" data-card-brand="' + esc(currentBrand) + '">💳 ' + esc(initialMeta.prefix) + '</span>' +
         '<span class="hint-txt">Prévia da tag</span>' +
       '</div>' +
       '<div class="fg">' +
@@ -4961,13 +5259,13 @@
         '<select id="ofEditCardBrand">' + brandOptsHtml + '</select>' +
       '</div>' +
       '<div class="fg">' +
-        '<label for="ofEditCardName">Nome exibido do Cartão</label>' +
-        '<input type="text" id="ofEditCardName" maxlength="40" value="' + esc(currentName) + '" placeholder="Ex.: Nubank ••9911" autocomplete="off">' +
+        '<label for="ofEditCardName">Nome exibido do Cartão (derivado da instituição)</label>' +
+        '<input type="text" id="ofEditCardName" maxlength="40" value="' + esc(initialMeta.prefix) + '" readonly aria-readonly="true" autocomplete="off">' +
       '</div>' +
       '<div id="ofEditCardMsg" class="of-feedback" hidden style="margin-bottom:10px"></div>' +
       '<div class="of-modal-foot">' +
         '<button type="button" class="btn" id="ofEditCardCancel">Cancelar</button>' +
-        '<button type="button" class="btn btn-brand" id="ofEditCardSave">Salvar Nome &amp; Cor</button>' +
+        '<button type="button" class="btn btn-brand" id="ofEditCardSave">Salvar Emissor &amp; Cor</button>' +
       '</div>'
     );
 
@@ -4981,48 +5279,43 @@
     const cancelBtn = document.getElementById('ofEditCardCancel');
     const saveBtn = document.getElementById('ofEditCardSave');
 
+    if (brandSel && !OF_SYNC_CARD_BRAND_MAP[brandSel.value]) {
+      brandSel.value = currentBrand;
+    }
+
     function updatePreview() {
-      const br = (brandSel && CARD_BRAND_MAP[brandSel.value]) ? brandSel.value : 'default';
-      const nm = sanitizeCardLabelDigits(nameInp ? nameInp.value : '') || 'Cartão';
-      if (previewBox) previewBox.setAttribute('data-card-brand', br);
+      const opt = (brandSel && OF_SYNC_CARD_BRAND_MAP[brandSel.value]) ? OF_SYNC_CARD_BRAND_MAP[brandSel.value] : initialMeta;
+      if (nameInp) nameInp.value = opt.prefix;
+      if (previewBox) previewBox.setAttribute('data-card-brand', opt.value);
       if (previewPill) {
-        previewPill.setAttribute('data-card-brand', br);
-        previewPill.textContent = '💳 ' + nm;
+        previewPill.setAttribute('data-card-brand', opt.value);
+        previewPill.textContent = '💳 ' + opt.prefix;
       }
     }
 
     if (brandSel) {
       brandSel.onchange = function () {
-        const opt = CARD_BRAND_MAP[brandSel.value] || CARD_BRAND_MAP['default'];
-        if (nameInp && opt) {
-          const suggested = last4 ? (opt.prefix + ' ••' + last4) : opt.prefix;
-          nameInp.value = suggested.slice(0, 40);
-        }
         updatePreview();
       };
-    }
-
-    if (nameInp) {
-      nameInp.addEventListener('input', updatePreview);
     }
 
     if (cancelBtn) cancelBtn.onclick = closeModal;
 
     if (saveBtn) {
       saveBtn.onclick = function () {
-        const newName = sanitizeCardLabelDigits(nameInp ? nameInp.value : '').slice(0, 40).trim();
-        if (!newName) {
+        const selectedBrand = brandSel ? String(brandSel.value || '') : '';
+        const brandMeta = OF_SYNC_CARD_BRAND_MAP[selectedBrand];
+        if (!brandMeta || selectedBrand === 'porto') {
           if (msgEl) {
             msgEl.hidden = false;
             msgEl.className = 'of-feedback err';
-            msgEl.textContent = 'Informe um nome para o cartão.';
+            msgEl.textContent = 'Selecione uma instituição válida (Nubank, Mercado Pago ou Itaú). O Cartão Porto é manual.';
           }
-          if (nameInp) nameInp.focus();
+          if (brandSel) brandSel.focus();
           return;
         }
-        const selectedBrand = (brandSel && CARD_BRAND_MAP[brandSel.value]) ? brandSel.value : resolveCardBrand(newName);
-        const brandMeta = CARD_BRAND_MAP[selectedBrand];
-        const newBank = (selectedBrand !== 'default' && brandMeta) ? brandMeta.bank : newName;
+        const newName = brandMeta.prefix;
+        const newBank = brandMeta.bank;
         const oldCardName = String(card.cardName || card.name || '').trim();
 
         if (!ofState.cardAliases || typeof ofState.cardAliases !== 'object') {
@@ -5038,7 +5331,9 @@
         card.cardName = newName;
         card.bank = newBank;
         card.brand = selectedBrand;
+        card.acctMask = '';
         card.updatedAt = new Date().toISOString();
+        ofState.creditCards = consolidateCreditCardsList(ofState.creditCards);
         saveOfState();
 
         const b = bridge();
@@ -5273,36 +5568,39 @@
     (ofState.creditCards || []).forEach(function (c) {
       if (c && c.id) prevMap[String(c.id)] = c;
     });
-    const mapped = remoteCards
-      .filter(function (c) { return c && (c.cartao_id || c.nome); })
-      .map(function (c) {
-        const rawNome = sanitizeCardLabelDigits(c.nome || c.emissor || 'Cartão').slice(0, 48) || 'Cartão';
-        const acctMask = maskCardLast4Safe(c.final || rawNome);
-        const cid = sanitizeIdPart(c.cartao_id) || ('cc_' + hashStr(rawNome + '|' + acctMask).slice(0, 14));
-        const prev = prevMap[cid] || null;
-        const alias = getCardAliasEntry(cid);
-        const nome = (alias && alias.name) ? alias.name : rawNome;
-        const emissor = sanitizeCardLabelDigits((alias && alias.bank) || c.emissor || nome).slice(0, 42);
-        const limTot = round2(Math.max(0, Number(c.limite_total) || 0));
-        const limDisp = round2(Math.max(0, Number(c.limite_disponivel) || 0));
-        return {
-          id: cid,
-          source: prev ? (prev.source || 'sheets') : 'sheets',
-          name: nome,
-          cardName: nome,
-          bank: emissor,
-          brand: (alias && alias.brand) ? alias.brand : resolveCardBrand(nome + ' ' + emissor),
-          level: prev ? (prev.level || '') : '',
-          acctMask: acctMask || (prev ? (prev.acctMask || '') : ''),
-          currentBill: round2(Math.abs(Number(c.fatura_atual) || 0)),
-          creditLimit: limTot > 0 ? limTot : null,
-          availableCreditLimit: limTot > 0 ? limDisp : null,
-          balanceCloseDate: parseFlexibleDate(c.fechamento) || '',
-          balanceDueDate: parseFlexibleDate(c.vencimento) || '',
-          txCount: prev ? (Number(prev.txCount) || 0) : 0,
-          updatedAt: String(c.atualizado_em || new Date().toISOString())
-        };
-      });
+    const mapped = consolidateCreditCardsList(
+      remoteCards
+        .filter(function (c) { return c && (c.cartao_id || c.nome); })
+        .filter(function (c) { return !isPortoBrand((c.nome || '') + ' ' + (c.emissor || '')); })
+        .map(function (c) {
+          const rawNome = formatFriendlyCardName(c.nome || c.emissor || 'Cartão', '', '') || 'Cartão';
+          const cid = sanitizeIdPart(c.cartao_id) || ('cc_' + hashStr(rawNome).slice(0, 14));
+          const prev = prevMap[cid] || null;
+          const alias = getCardAliasEntry(cid);
+          const nome = (alias && alias.name) ? sanitizeCardLabelDigits(alias.name) : rawNome;
+          const emissor = sanitizeCardLabelDigits((alias && alias.bank) || c.emissor || nome).slice(0, 42);
+          const brand = (alias && alias.brand && CARD_BRAND_MAP[alias.brand]) ? alias.brand : resolveCardBrand(nome + ' ' + emissor);
+          const limTot = round2(Math.max(0, Number(c.limite_total) || 0));
+          const limDisp = round2(Math.max(0, Number(c.limite_disponivel) || 0));
+          return {
+            id: cid,
+            source: prev ? (prev.source || 'sheets') : 'sheets',
+            name: nome,
+            cardName: nome,
+            bank: emissor,
+            brand: brand,
+            level: prev ? (prev.level || '') : '',
+            acctMask: '',
+            currentBill: round2(Math.abs(Number(c.fatura_atual) || 0)),
+            creditLimit: limTot > 0 ? limTot : null,
+            availableCreditLimit: limTot > 0 ? limDisp : null,
+            balanceCloseDate: parseFlexibleDate(c.fechamento) || '',
+            balanceDueDate: parseFlexibleDate(c.vencimento) || '',
+            txCount: prev ? (Number(prev.txCount) || 0) : 0,
+            updatedAt: String(c.atualizado_em || new Date().toISOString())
+          };
+        })
+    );
     if (mapped.length) {
       ofState.creditCards = mapped;
       saveOfState();
@@ -5332,6 +5630,11 @@
       classifyCardTxCategory: classifyCardTxCategory,
       extractInstallmentInfo: extractInstallmentInfo,
       resolveCardBrand: resolveCardBrand,
+      CARD_BRAND_OPTIONS: CARD_BRAND_OPTIONS,
+      OF_SYNC_CARD_BRAND_OPTIONS: OF_SYNC_CARD_BRAND_OPTIONS,
+      deriveItemInstitution: deriveItemInstitution,
+      sanitizeCardLabelDigits: sanitizeCardLabelDigits,
+      consolidateCreditCardsList: consolidateCreditCardsList,
       isGenericConnectorName: isGenericConnectorName,
       formatFriendlyCardName: formatFriendlyCardName,
       buildFriendlyCardName: buildFriendlyCardName,

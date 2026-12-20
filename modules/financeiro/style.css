@@ -483,98 +483,17 @@ button,select,input{font-family:inherit}
   --cb-border:rgba(2,132,199,.36);
   --cb-row:rgba(2,132,199,.05);
 }
-[data-card-brand="inter"]{
-  --cb-accent:#D97706;
-  --cb-ink:#9A3412;
-  --cb-soft:rgba(217,119,6,.13);
-  --cb-border:rgba(217,119,6,.36);
-  --cb-row:rgba(217,119,6,.05);
-}
-[data-card-brand="bradesco"]{
-  --cb-accent:#BE123C;
-  --cb-ink:#9F1239;
-  --cb-soft:rgba(190,18,60,.11);
-  --cb-border:rgba(190,18,60,.34);
-  --cb-row:rgba(190,18,60,.045);
-}
-[data-card-brand="santander"]{
-  --cb-accent:#DC2626;
-  --cb-ink:#B91C1C;
-  --cb-soft:rgba(220,38,38,.11);
-  --cb-border:rgba(220,38,38,.34);
-  --cb-row:rgba(220,38,38,.045);
-}
-[data-card-brand="bb"]{
-  --cb-accent:#1D4ED8;
-  --cb-ink:#1E40AF;
-  --cb-soft:rgba(29,78,216,.11);
-  --cb-border:rgba(29,78,216,.34);
-  --cb-row:rgba(29,78,216,.045);
-}
-[data-card-brand="c6"]{
-  --cb-accent:#334155;
-  --cb-ink:#1E293B;
-  --cb-soft:rgba(51,65,85,.12);
-  --cb-border:rgba(51,65,85,.34);
-  --cb-row:rgba(51,65,85,.045);
-}
-[data-card-brand="btg"]{
-  --cb-accent:#4338CA;
-  --cb-ink:#3730A3;
-  --cb-soft:rgba(67,56,202,.11);
-  --cb-border:rgba(67,56,202,.34);
-  --cb-row:rgba(67,56,202,.045);
-}
-[data-card-brand="caixa"]{
-  --cb-accent:#1E40AF;
-  --cb-ink:#1E3A8A;
-  --cb-soft:rgba(30,64,175,.11);
-  --cb-border:rgba(30,64,175,.34);
-  --cb-row:rgba(30,64,175,.045);
-}
-[data-card-brand="xp"]{
-  --cb-accent:#B45309;
-  --cb-ink:#92400E;
-  --cb-soft:rgba(180,83,9,.13);
-  --cb-border:rgba(180,83,9,.36);
-  --cb-row:rgba(180,83,9,.05);
-}
-[data-card-brand="picpay"]{
-  --cb-accent:#059669;
-  --cb-ink:#047857;
-  --cb-soft:rgba(5,150,105,.12);
-  --cb-border:rgba(5,150,105,.35);
-  --cb-row:rgba(5,150,105,.05);
-}
 
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]) [data-card-brand="nubank"]{--cb-accent:#A78BFA;--cb-ink:#C4B5FD;--cb-soft:rgba(139,92,246,.18);--cb-border:rgba(167,139,250,.40);--cb-row:rgba(139,92,246,.08)}
   :root:not([data-theme="light"]) [data-card-brand="itau"]{--cb-accent:#FB923C;--cb-ink:#FDBA74;--cb-soft:rgba(251,146,60,.18);--cb-border:rgba(251,146,60,.40);--cb-row:rgba(251,146,60,.08)}
   :root:not([data-theme="light"]) [data-card-brand="mercadopago"]{--cb-accent:#FACC15;--cb-ink:#FDE047;--cb-soft:rgba(250,204,21,.16);--cb-border:rgba(250,204,21,.38);--cb-row:rgba(250,204,21,.07)}
   :root:not([data-theme="light"]) [data-card-brand="porto"]{--cb-accent:#38BDF8;--cb-ink:#7DD3FC;--cb-soft:rgba(56,189,248,.18);--cb-border:rgba(56,189,248,.40);--cb-row:rgba(56,189,248,.08)}
-  :root:not([data-theme="light"]) [data-card-brand="inter"]{--cb-accent:#F59E0B;--cb-ink:#FCD34D;--cb-soft:rgba(245,158,11,.17);--cb-border:rgba(245,158,11,.38);--cb-row:rgba(245,158,11,.07)}
-  :root:not([data-theme="light"]) [data-card-brand="bradesco"]{--cb-accent:#FB7185;--cb-ink:#FDA4AF;--cb-soft:rgba(251,113,133,.16);--cb-border:rgba(251,113,133,.38);--cb-row:rgba(251,113,133,.07)}
-  :root:not([data-theme="light"]) [data-card-brand="santander"]{--cb-accent:#F87171;--cb-ink:#FCA5A5;--cb-soft:rgba(248,113,113,.16);--cb-border:rgba(248,113,113,.38);--cb-row:rgba(248,113,113,.07)}
-  :root:not([data-theme="light"]) [data-card-brand="bb"]{--cb-accent:#60A5FA;--cb-ink:#93C5FD;--cb-soft:rgba(96,165,250,.17);--cb-border:rgba(96,165,250,.38);--cb-row:rgba(96,165,250,.07)}
-  :root:not([data-theme="light"]) [data-card-brand="c6"]{--cb-accent:#94A3B8;--cb-ink:#CBD5E1;--cb-soft:rgba(148,163,184,.18);--cb-border:rgba(148,163,184,.38);--cb-row:rgba(148,163,184,.08)}
-  :root:not([data-theme="light"]) [data-card-brand="btg"]{--cb-accent:#818CF8;--cb-ink:#A5B4FC;--cb-soft:rgba(129,140,248,.17);--cb-border:rgba(129,140,248,.38);--cb-row:rgba(129,140,248,.07)}
-  :root:not([data-theme="light"]) [data-card-brand="caixa"]{--cb-accent:#60A5FA;--cb-ink:#BFDBFE;--cb-soft:rgba(96,165,250,.17);--cb-border:rgba(96,165,250,.38);--cb-row:rgba(96,165,250,.07)}
-  :root:not([data-theme="light"]) [data-card-brand="xp"]{--cb-accent:#FBBF24;--cb-ink:#FDE68A;--cb-soft:rgba(251,191,36,.16);--cb-border:rgba(251,191,36,.38);--cb-row:rgba(251,191,36,.07)}
-  :root:not([data-theme="light"]) [data-card-brand="picpay"]{--cb-accent:#34D399;--cb-ink:#6EE7B7;--cb-soft:rgba(52,211,153,.17);--cb-border:rgba(52,211,153,.38);--cb-row:rgba(52,211,153,.07)}
 }
 :root[data-theme="dark"] [data-card-brand="nubank"]{--cb-accent:#A78BFA;--cb-ink:#C4B5FD;--cb-soft:rgba(139,92,246,.18);--cb-border:rgba(167,139,250,.40);--cb-row:rgba(139,92,246,.08)}
 :root[data-theme="dark"] [data-card-brand="itau"]{--cb-accent:#FB923C;--cb-ink:#FDBA74;--cb-soft:rgba(251,146,60,.18);--cb-border:rgba(251,146,60,.40);--cb-row:rgba(251,146,60,.08)}
 :root[data-theme="dark"] [data-card-brand="mercadopago"]{--cb-accent:#FACC15;--cb-ink:#FDE047;--cb-soft:rgba(250,204,21,.16);--cb-border:rgba(250,204,21,.38);--cb-row:rgba(250,204,21,.07)}
 :root[data-theme="dark"] [data-card-brand="porto"]{--cb-accent:#38BDF8;--cb-ink:#7DD3FC;--cb-soft:rgba(56,189,248,.18);--cb-border:rgba(56,189,248,.40);--cb-row:rgba(56,189,248,.08)}
-:root[data-theme="dark"] [data-card-brand="inter"]{--cb-accent:#F59E0B;--cb-ink:#FCD34D;--cb-soft:rgba(245,158,11,.17);--cb-border:rgba(245,158,11,.38);--cb-row:rgba(245,158,11,.07)}
-:root[data-theme="dark"] [data-card-brand="bradesco"]{--cb-accent:#FB7185;--cb-ink:#FDA4AF;--cb-soft:rgba(251,113,133,.16);--cb-border:rgba(251,113,133,.38);--cb-row:rgba(251,113,133,.07)}
-:root[data-theme="dark"] [data-card-brand="santander"]{--cb-accent:#F87171;--cb-ink:#FCA5A5;--cb-soft:rgba(248,113,113,.16);--cb-border:rgba(248,113,113,.38);--cb-row:rgba(248,113,113,.07)}
-:root[data-theme="dark"] [data-card-brand="bb"]{--cb-accent:#60A5FA;--cb-ink:#93C5FD;--cb-soft:rgba(96,165,250,.17);--cb-border:rgba(96,165,250,.38);--cb-row:rgba(96,165,250,.07)}
-:root[data-theme="dark"] [data-card-brand="c6"]{--cb-accent:#94A3B8;--cb-ink:#CBD5E1;--cb-soft:rgba(148,163,184,.18);--cb-border:rgba(148,163,184,.38);--cb-row:rgba(148,163,184,.08)}
-:root[data-theme="dark"] [data-card-brand="btg"]{--cb-accent:#818CF8;--cb-ink:#A5B4FC;--cb-soft:rgba(129,140,248,.17);--cb-border:rgba(129,140,248,.38);--cb-row:rgba(129,140,248,.07)}
-:root[data-theme="dark"] [data-card-brand="caixa"]{--cb-accent:#60A5FA;--cb-ink:#BFDBFE;--cb-soft:rgba(96,165,250,.17);--cb-border:rgba(96,165,250,.38);--cb-row:rgba(96,165,250,.07)}
-:root[data-theme="dark"] [data-card-brand="xp"]{--cb-accent:#FBBF24;--cb-ink:#FDE68A;--cb-soft:rgba(251,191,36,.16);--cb-border:rgba(251,191,36,.38);--cb-row:rgba(251,191,36,.07)}
-:root[data-theme="dark"] [data-card-brand="picpay"]{--cb-accent:#34D399;--cb-ink:#6EE7B7;--cb-soft:rgba(52,211,153,.17);--cb-border:rgba(52,211,153,.38);--cb-row:rgba(52,211,153,.07)}
 
 .kpi-cc-pill{
   margin-top:6px;
@@ -751,13 +670,6 @@ button,select,input{font-family:inherit}
   width:100%;
 }
 .desktop-side{
-  display:flex;
-  flex-direction:column;
-  gap:12px;
-  order:-1;
-  width:100%;
-}
-.desktop-side .desktop-only-card{
   display:none;
 }
 @media (min-width:980px){
@@ -769,7 +681,8 @@ button,select,input{font-family:inherit}
     width:100%;
   }
   .desktop-side{
-    order:0;
+    display:flex;
+    flex-direction:column;
     gap:14px;
     position:sticky;
     top:16px;
@@ -778,6 +691,8 @@ button,select,input{font-family:inherit}
   .desktop-side .desktop-only-card{
     display:block;
   }
+}
+@media (min-width:861px){
   .cat-collapse-btn{
     display:none!important;
   }
@@ -1280,6 +1195,9 @@ table.day-table tbody td{
   grid-template-columns:1fr 1fr;
   gap:10px;
 }
+#rowCatCard.no-card #fgCategoria{
+  grid-column:1 / -1;
+}
 @media (max-width:520px){
   .row-2{grid-template-columns:1fr}
 }
@@ -1293,6 +1211,16 @@ table.day-table tbody td{
 }
 @media (max-width:760px){
   .resumo-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.resumo-charts-grid{
+  display:grid;
+  grid-template-columns:minmax(0,1.3fr) minmax(300px,1fr);
+  gap:14px;
+  align-items:start;
+  margin-bottom:14px;
+}
+@media (max-width:860px){
+  .resumo-charts-grid{grid-template-columns:1fr}
 }
 .chart-box{
   position:relative;

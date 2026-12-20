@@ -66,34 +66,39 @@
   function stripAccents(str){
     return String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   }
+  const CARD_BRAND_NAMES = {
+    nubank: 'Nubank',
+    mercadopago: 'Mercado Pago',
+    itau: 'Itaú',
+    porto: 'Porto Bank'
+  };
   function resolveCardBrand(cardName){
     const s = stripAccents(cardName).toLowerCase();
     if (!s) return 'default';
-    if (/\bnu\b|nubank|ultravioleta|nu\s*bank/.test(s)) return 'nubank';
-    if (/itau|itaucard|personnalite|uniclass|credicard|azul\s*itau|latam\s*pass\s*itau/.test(s)) return 'itau';
+    if (/nu\s*pagamentos|nubank|ultravioleta|nu\s*bank|\bnu\b/.test(s)) return 'nubank';
     if (/mercado\s*pago|mercadopago|\bmp\b/.test(s)) return 'mercadopago';
-    if (/porto\s*bank|porto\s*seguro|\bporto\b/.test(s)) return 'porto';
-    if (/\binter\b|banco\s*inter/.test(s)) return 'inter';
-    if (/bradesco|bradescard|\bnext\b|elo\s*nanquim/.test(s)) return 'bradesco';
-    if (/santander|\bsx\b|\bunique\b|esfera|\bway\b/.test(s)) return 'santander';
-    if (/banco\s*do\s*brasil|ourocard|\bbb\b/.test(s)) return 'bb';
-    if (/\bc6\b|c6\s*bank|carbon/.test(s)) return 'c6';
-    if (/\bbtg\b|pactual/.test(s)) return 'btg';
-    if (/caixa|\bcef\b/.test(s)) return 'caixa';
-    if (/\bxp\b|\brico\b/.test(s)) return 'xp';
-    if (/picpay|pic\s*pay/.test(s)) return 'picpay';
+    if (/itau|itaucard|uniclass|personnalite|credicard|azul\s*itau|latam\s*pass\s*itau/.test(s)) return 'itau';
+    if (/porto\s*bank|portobank|porto\s*seguro|\bporto\b/.test(s)) return 'porto';
     return 'default';
   }
-  function maskCardLast4(raw){
-    const digits = String(raw || '').replace(/\D/g, '');
-    if (digits.length >= 4) return '•••• ' + digits.slice(-4);
+  function maskCardLast4(){
     return '';
   }
   function stripSensitiveCardNumbers(str){
-    return String(str || '').replace(/(?:\d[\s-]?){8,19}/g, (match) => {
-      const d = match.replace(/\D/g, '');
-      return d.length >= 8 ? ('••' + d.slice(-4)) : match;
-    }).replace(/\s+/g, ' ').trim();
+    return String(str || '')
+      .replace(/[•*·]+/g, ' ')
+      .replace(/\d+/g, ' ')
+      .replace(/\b(?:final|terminad[oa]\s*em)\b/gi, ' ')
+      .replace(/[\s\-–—]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  function cleanCardNameLabel(raw){
+    const stripped = stripSensitiveCardNumbers(raw);
+    if (!stripped) return '';
+    const br = resolveCardBrand(stripped);
+    if (br !== 'default' && CARD_BRAND_NAMES[br]) return CARD_BRAND_NAMES[br];
+    return stripped.slice(0, 40);
   }
   function getItemCategory(it){
     if (!it) return 'Outros';
@@ -165,16 +170,30 @@
       if (raw){
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.rules)){
-          return {
+          let migratedCardLabels = false;
+          const sanitizedRules = parsed.rules.map(r => {
+            if (!r || r.pilar !== 'cartao' || !r.cardName) return r;
+            const cleaned = cleanCardNameLabel(r.cardName);
+            if (cleaned && cleaned !== r.cardName){
+              migratedCardLabels = true;
+              return { ...r, cardName: cleaned };
+            }
+            return r;
+          });
+          const loaded = {
             baseMonth: parsed.baseMonth || CURRENT_YM,
             baseBalance: Number(parsed.baseBalance) || 0,
             dailyBudget: Number(parsed.dailyBudget) || 0,
             dailyMode: parsed.dailyMode || 'from_today',
             skippedDailyDates: Array.isArray(parsed.skippedDailyDates) ? parsed.skippedDailyDates : [],
-            rules: parsed.rules,
+            rules: sanitizedRules,
             caixinhas: Array.isArray(parsed.caixinhas) ? parsed.caixinhas : [],
             fechamentosMap: (parsed.fechamentosMap && typeof parsed.fechamentosMap === 'object') ? parsed.fechamentosMap : {}
           };
+          if (migratedCardLabels){
+            try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(loaded)); }catch(e2){}
+          }
+          return loaded;
         }
       }
     }catch(e){}
@@ -289,7 +308,7 @@
     }
 
     const categoria = String(rule.categoria || '').trim().slice(0, 48);
-    const cardName = rule.pilar === 'cartao' ? String(rule.cardName || '').trim().slice(0, 40) : '';
+    const cardName = rule.pilar === 'cartao' ? cleanCardNameLabel(rule.cardName) : '';
 
     const amt = Math.abs(Number(rule.amount) || 0);
     const signed = rule.pilar === 'cartao'
@@ -699,7 +718,6 @@
       tbody.innerHTML = rowsHtml.join('');
     }
 
-    renderCatSpendCard(monthData);
     renderDesktopInspector(monthData);
   }
 
@@ -756,7 +774,7 @@
         const isActive = Boolean(activeCatKey && normalizeKey(entry.cat) === activeCatKey);
         const isDimmed = Boolean(activeCatKey && !isActive);
         return `
-          <button type="button" class="cat-bar-row ${isActive ? 'is-active' : ''} ${isDimmed ? 'is-dimmed' : ''}" data-cat-widget-select="${escapeHtml(entry.cat)}" title="Filtrar por ${escapeHtml(entry.cat)}">
+          <button type="button" class="cat-bar-row ${isActive ? 'is-active' : ''} ${isDimmed ? 'is-dimmed' : ''}" data-cat-widget-select="${escapeHtml(entry.cat)}" title="Ver lançamentos de ${escapeHtml(entry.cat)} em Previsão Dia a Dia">
             <div class="cat-bar-top">
               <span class="cat-bar-name">${escapeHtml(entry.cat)}</span>
               <span class="cat-bar-val"><span class="cat-bar-pct">${pct}%</span>${formatBRL(entry.total)}</span>
@@ -938,6 +956,7 @@
       </tr>
     `).join('');
 
+    renderCatSpendCard(mData);
     render12mChart(list12);
   }
 
@@ -1064,7 +1083,7 @@
       const safePilar = ['entrada', 'saida', 'cartao', 'economia', 'diario'].includes(r.pilar) ? r.pilar : 'saida';
       const safeId = escapeHtml(r.id);
       const safeStart = escapeHtml(String(r.startDate || '').split('-').reverse().join('/'));
-      const cardName = isCartao ? String(r.cardName || '').trim().slice(0, 40) : '';
+      const cardName = isCartao ? cleanCardNameLabel(r.cardName) : '';
       const brand = isCartao ? resolveCardBrand(cardName) : 'default';
       return `
         <div class="insp-item ${isCartao ? 'is-cartao' : ''}"${isCartao ? ` data-card-brand="${escapeHtml(brand)}"` : ''}>
@@ -1215,19 +1234,6 @@
         .map(c => `<option value="${escapeHtml(c)}"></option>`)
         .join('');
     }
-    const cardListEl = document.getElementById('finCardList');
-    if (cardListEl){
-      const cards = new Set(['Nubank', 'Itaú', 'Mercado Pago', 'Porto Bank', 'Inter', 'Santander', 'Bradesco', 'Banco do Brasil', 'C6 Bank', 'BTG Pactual', 'XP', 'Caixa']);
-      (state.rules || []).forEach(r => {
-        if (!r || r.pilar !== 'cartao') return;
-        const cn = String(r.cardName || '').trim();
-        if (cn) cards.add(cn);
-      });
-      cardListEl.innerHTML = Array.from(cards)
-        .sort((a, b) => a.localeCompare(b, 'pt-BR'))
-        .map(c => `<option value="${escapeHtml(c)}"></option>`)
-        .join('');
-    }
   }
 
   function openLaunchModal(prefillDate, prefillPilar, ruleToEdit){
@@ -1253,7 +1259,10 @@
       document.getElementById('fgInstallments').style.display = freq === 'installments' ? 'block' : 'none';
       populateCaixinhaSelect(ruleToEdit.caixinhaId || '');
       if (catEl) catEl.value = String(ruleToEdit.categoria || '').trim();
-      if (cardEl) cardEl.value = ruleToEdit.pilar === 'cartao' ? String(ruleToEdit.cardName || '').trim() : '';
+      if (cardEl){
+        const br = ruleToEdit.pilar === 'cartao' ? resolveCardBrand(ruleToEdit.cardName) : 'default';
+        cardEl.value = (br !== 'default' && CARD_BRAND_NAMES[br]) ? CARD_BRAND_NAMES[br] : '';
+      }
     } else {
       if (titleEl) titleEl.textContent = 'Novo Lançamento & Simulador';
       if (confirmEl) confirmEl.textContent = 'Confirmar Lançamento';
@@ -1271,6 +1280,8 @@
     document.getElementById('fgCaixinhaLink').style.display = modalPilar === 'economia' ? 'block' : 'none';
     const fgCard = document.getElementById('fgCardName');
     if (fgCard) fgCard.style.display = modalPilar === 'cartao' ? 'block' : 'none';
+    const rowCatCard = document.getElementById('rowCatCard');
+    if (rowCatCard) rowCatCard.classList.toggle('no-card', modalPilar !== 'cartao');
 
     updateImpactSimulation();
     document.getElementById('modalLaunch').classList.add('open');
@@ -1284,6 +1295,8 @@
     document.getElementById('fgCaixinhaLink').style.display = modalPilar === 'economia' ? 'block' : 'none';
     const fgCard = document.getElementById('fgCardName');
     if (fgCard) fgCard.style.display = modalPilar === 'cartao' ? 'block' : 'none';
+    const rowCatCard = document.getElementById('rowCatCard');
+    if (rowCatCard) rowCatCard.classList.toggle('no-card', modalPilar !== 'cartao');
   }
 
   function updateImpactSimulation(){
@@ -1377,7 +1390,7 @@
     const catEl = document.getElementById('fCategoria');
     const cardEl = document.getElementById('fCardName');
     const categoria = catEl ? catEl.value.trim().slice(0, 48) : '';
-    const cardName = modalPilar === 'cartao' && cardEl ? cardEl.value.trim().slice(0, 40) : '';
+    const cardName = modalPilar === 'cartao' && cardEl ? cleanCardNameLabel(cardEl.value) : '';
 
     if (amount <= 0){
       document.getElementById('fVal').focus();
@@ -1633,8 +1646,24 @@
         const chosen = barBtn.dataset.catWidgetSelect || '';
         const togglingOff = normalizeKey(filterState.categoria) === normalizeKey(chosen);
         filterState.categoria = togglingOff ? '' : chosen;
-        if (!togglingOff && (filterState.pilar === 'entrada' || filterState.pilar === 'economia')){
-          filterState.pilar = catScope === 'cartao' ? 'cartao' : 'todos';
+        if (!togglingOff){
+          if (catScope === 'cartao'){
+            filterState.pilar = 'cartao';
+          } else if (catScope === 'conta'){
+            filterState.card = '';
+            if (filterState.pilar === 'cartao' || filterState.pilar === 'entrada' || filterState.pilar === 'economia'){
+              filterState.pilar = 'todos';
+            }
+          } else if (filterState.pilar === 'entrada' || filterState.pilar === 'economia'){
+            filterState.pilar = 'todos';
+          }
+          syncFilterControlsUI();
+          const diaTabBtn = document.querySelector('[data-tab="dia"]');
+          if (diaTabBtn){
+            diaTabBtn.click();
+            return;
+          }
+        } else {
           syncFilterControlsUI();
         }
         renderAll();
@@ -2336,22 +2365,24 @@ function doPost(e) {
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       const list = parsed && Array.isArray(parsed.creditCards) ? parsed.creditCards : [];
-      return list.filter(Boolean).map(cc => {
-        const rawNome = stripSensitiveCardNumbers(cc.cardName || cc.name || cc.bank || 'Cartão').slice(0, 48) || 'Cartão';
-        const rawEmissor = stripSensitiveCardNumbers(cc.bank || '').slice(0, 42);
-        return {
-          cartao_id: sanitizeSafeId(cc.id) || uid(),
-          nome: rawNome,
-          emissor: rawEmissor,
-          final: maskCardLast4(cc.acctMask || cc.cardName || cc.name || ''),
-          fatura_atual: round2(Math.abs(Number(cc.currentBill) || 0)),
-          limite_total: cc.creditLimit != null && isFinite(Number(cc.creditLimit)) ? round2(Math.max(0, Number(cc.creditLimit))) : 0,
-          limite_disponivel: cc.availableCreditLimit != null && isFinite(Number(cc.availableCreditLimit)) ? round2(Math.max(0, Number(cc.availableCreditLimit))) : 0,
-          fechamento: String(cc.balanceCloseDate || '').slice(0, 10),
-          vencimento: String(cc.balanceDueDate || '').slice(0, 10),
-          atualizado_em: String(cc.updatedAt || new Date().toISOString())
-        };
-      });
+      return list
+        .filter(cc => cc && resolveCardBrand((cc.cardName || '') + ' ' + (cc.bank || '') + ' ' + (cc.brand || '')) !== 'porto')
+        .map(cc => {
+          const rawNome = cleanCardNameLabel(cc.cardName || cc.name || cc.bank || 'Cartão') || 'Cartão';
+          const rawEmissor = cleanCardNameLabel(cc.bank || rawNome) || stripSensitiveCardNumbers(cc.bank || '').slice(0, 42);
+          return {
+            cartao_id: sanitizeSafeId(cc.id) || uid(),
+            nome: rawNome,
+            emissor: rawEmissor,
+            final: '',
+            fatura_atual: round2(Math.abs(Number(cc.currentBill) || 0)),
+            limite_total: cc.creditLimit != null && isFinite(Number(cc.creditLimit)) ? round2(Math.max(0, Number(cc.creditLimit))) : 0,
+            limite_disponivel: cc.availableCreditLimit != null && isFinite(Number(cc.availableCreditLimit)) ? round2(Math.max(0, Number(cc.availableCreditLimit))) : 0,
+            fechamento: String(cc.balanceCloseDate || '').slice(0, 10),
+            vencimento: String(cc.balanceDueDate || '').slice(0, 10),
+            atualizado_em: String(cc.updatedAt || new Date().toISOString())
+          };
+        });
     }catch(e){ return []; }
   }
 
@@ -2371,7 +2402,7 @@ function doPost(e) {
 
       const categoriaOut = String(r.categoria || (tipo === 'cartao' ? 'Outros' : tipo) || 'geral').trim().slice(0, 48);
       const caixinhaOut = tipo === 'economia' ? String(r.caixinhaId || '') : '';
-      const cartaoOut = tipo === 'cartao' ? String(r.cardName || '').trim().slice(0, 40) : '';
+      const cartaoOut = tipo === 'cartao' ? cleanCardNameLabel(r.cardName) : '';
 
       return {
         id: String(r.id || uid()),
@@ -2456,7 +2487,7 @@ function doPost(e) {
             status: String(row.status || ''),
             caixinhaId: pilar === 'economia' && row.caixinha_id ? sanitizeSafeId(row.caixinha_id) : '',
             categoria: String(row.categoria || '').trim().slice(0, 48),
-            cardName: pilar === 'cartao' ? String(row.cartao || row.cardName || '').trim().slice(0, 40) : '',
+            cardName: pilar === 'cartao' ? cleanCardNameLabel(row.cartao || row.cardName || '') : '',
             criadoEm: String(row.criado_em || '')
           };
         });
@@ -2472,8 +2503,10 @@ function doPost(e) {
           ofObj.version = 3;
           if (!ofObj.cardAliases || typeof ofObj.cardAliases !== 'object') ofObj.cardAliases = {};
           const prevMap = new Map((Array.isArray(ofObj.creditCards) ? ofObj.creditCards : []).filter(Boolean).map(x => [String(x.id), x]));
+          const seenBrand = new Set();
           ofObj.creditCards = json.cartoes
             .filter(c => c && (c.cartao_id || c.nome))
+            .filter(c => resolveCardBrand((c.nome || '') + ' ' + (c.emissor || '')) !== 'porto')
             .map(c => {
               const cid = sanitizeSafeId(c.cartao_id) || uid();
               const prev = prevMap.get(cid) || null;
@@ -2481,19 +2514,20 @@ function doPost(e) {
               const aliasName = typeof alias === 'string' ? alias : (alias && alias.name ? alias.name : '');
               const aliasBrand = alias && typeof alias === 'object' ? (alias.brand || '') : '';
               const aliasBank = alias && typeof alias === 'object' ? (alias.bank || '') : '';
-              const nome = stripSensitiveCardNumbers(aliasName || c.nome || c.emissor || 'Cartão').slice(0, 48) || 'Cartão';
-              const emissor = stripSensitiveCardNumbers(aliasBank || c.emissor || nome).slice(0, 42);
+              const nome = cleanCardNameLabel(aliasName || c.nome || c.emissor || 'Cartão') || 'Cartão';
+              const emissor = cleanCardNameLabel(aliasBank || c.emissor || nome) || stripSensitiveCardNumbers(aliasBank || c.emissor || nome).slice(0, 42);
               const limTot = round2(Math.max(0, Number(c.limite_total) || 0));
               const limDisp = round2(Math.max(0, Number(c.limite_disponivel) || 0));
+              const brand = (aliasBrand && CARD_BRAND_NAMES[aliasBrand]) ? aliasBrand : resolveCardBrand(nome + ' ' + emissor);
               return {
                 id: cid,
                 source: prev ? (prev.source || 'sheets') : 'sheets',
                 name: nome,
                 cardName: nome,
                 bank: emissor,
-                brand: aliasBrand || resolveCardBrand(nome + ' ' + emissor),
+                brand,
                 level: prev ? (prev.level || '') : '',
-                acctMask: maskCardLast4(c.final || (prev && prev.acctMask) || nome),
+                acctMask: '',
                 currentBill: round2(Math.abs(Number(c.fatura_atual) || 0)),
                 creditLimit: limTot > 0 ? limTot : null,
                 availableCreditLimit: limTot > 0 ? limDisp : null,
@@ -2502,6 +2536,13 @@ function doPost(e) {
                 txCount: prev ? (Number(prev.txCount) || 0) : 0,
                 updatedAt: String(c.atualizado_em || new Date().toISOString())
               };
+            })
+            .filter(c => {
+              if (c.brand === 'porto') return false;
+              const key = c.brand !== 'default' ? c.brand : normalizeKey(c.cardName);
+              if (seenBrand.has(key)) return false;
+              seenBrand.add(key);
+              return true;
             });
           localStorage.setItem('fin_open_finance_v1', JSON.stringify(ofObj));
         }catch(e){}
@@ -2786,7 +2827,11 @@ function doPost(e) {
         ? String(item.caixinhaId || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64)
         : '';
       const categoria = String(item.categoria || (pilar === 'cartao' ? 'Outros' : pilar)).trim().slice(0, 48);
-      const cardName = pilar === 'cartao' ? String(item.cardName || item.cartao || '').trim().slice(0, 40) : '';
+      const cardName = pilar === 'cartao' ? cleanCardNameLabel(item.cardName || item.cartao || '') : '';
+      if (pilar === 'cartao' && resolveCardBrand(cardName) === 'porto'){
+        skippedCount++;
+        return;
+      }
       const status = ['efetivado', 'previsto', 'simulacao'].includes(item.status)
         ? item.status
         : (startDate <= TODAY_STR ? 'efetivado' : 'previsto');
@@ -2801,6 +2846,11 @@ function doPost(e) {
       if (replaceTargetId && existingIndexMap.has(replaceTargetId)){
         const repIdx = existingIndexMap.get(replaceTargetId);
         const prev = state.rules[repIdx];
+        // Preservar 100% intactos lançamentos manuais do Cartão Porto
+        if (prev && prev.pilar === 'cartao' && resolveCardBrand(prev.cardName) === 'porto'){
+          skippedCount++;
+          return;
+        }
         const nextId = (!existingIndexMap.has(id) || id === replaceTargetId) ? id : prev.id;
         state.rules[repIdx] = {
           ...prev,
@@ -2830,6 +2880,10 @@ function doPost(e) {
         if (replaceExisting){
           const exIdx = existingIndexMap.get(id);
           const prev = state.rules[exIdx];
+          if (prev && prev.pilar === 'cartao' && resolveCardBrand(prev.cardName) === 'porto'){
+            skippedCount++;
+            return;
+          }
           state.rules[exIdx] = {
             ...prev,
             id: prev.id,
@@ -2955,17 +3009,21 @@ function doPost(e) {
 
   function renameCardInRules(oldCardName, newCardName){
     const oldClean = String(oldCardName || '').trim();
-    const newClean = stripSensitiveCardNumbers(newCardName).slice(0, 40);
+    const oldNormalized = cleanCardNameLabel(oldClean);
+    const newClean = cleanCardNameLabel(newCardName);
     if (!oldClean || !newClean || oldClean === newClean) return 0;
+    if (resolveCardBrand(oldClean) === 'porto' || resolveCardBrand(newClean) === 'porto') return 0;
     let updated = 0;
     (state.rules || []).forEach(r => {
       if (!r || r.pilar !== 'cartao') return;
-      if (String(r.cardName || '').trim() === oldClean){
+      const cur = String(r.cardName || '').trim();
+      if (resolveCardBrand(cur) === 'porto') return;
+      if (cur === oldClean || (oldNormalized && cleanCardNameLabel(cur) === oldNormalized)){
         r.cardName = newClean;
         updated++;
       }
     });
-    if (filterState.card === oldClean){
+    if (filterState.card === oldClean || (oldNormalized && filterState.card === oldNormalized)){
       filterState.card = newClean;
     }
     if (updated > 0){
@@ -2994,6 +3052,8 @@ function doPost(e) {
     escapeHtml,
     stripAccents,
     resolveCardBrand,
+    stripSensitiveCardNumbers,
+    cleanCardNameLabel,
     maskCardLast4,
     TODAY_STR,
     CURRENT_YM,
