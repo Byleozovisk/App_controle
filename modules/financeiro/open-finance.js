@@ -1713,7 +1713,7 @@
       ' * 4. Copie a URL https://seu-worker.workers.dev e cole no Controle Vida.',
       ' */',
       'const PLUGGY_API = "https://api.pluggy.ai";',
-      'const EXACT_PATHS = ["/auth", "/accounts", "/transactions", "/investments", "/loans"];',
+      'const EXACT_PATHS = ["/auth", "/accounts", "/transactions", "/v2/transactions", "/investments", "/loans"];',
       'const ITEM_ROUTE_RE = /^\\/items\\/[a-zA-Z0-9_-]{8,64}$/;',
       'const BAD_PATH_RE = /\\.\\.|\\/\\/|\\\\|%2e|%2f|%5c|%25/i;',
       'const VALID_PATH_RE = /^\\/[a-zA-Z0-9/_-]+$/;',
@@ -1976,27 +1976,56 @@
           ).slice(0, 42);
           const bal = parseFlexibleNumber(acc.balance);
 
-          // 3. Buscar transações apenas para contas BANK (até 20 páginas x 500 = 10.000 transações)
+          // 3. Buscar transações apenas para contas BANK via /v2/transactions (paginação por cursor)
           const txList = [];
-          let txPage = 1;
-          let txTotalPages = 1;
-          while (txPage <= txTotalPages && txPage <= 20) {
-            const txUrl = baseUrl + '/transactions?accountId=' + encodeURIComponent(acc.id) +
-              '&from=' + encodeURIComponent(fromDate) +
-              '&to=' + encodeURIComponent(toDate) +
-              '&pageSize=500&page=' + txPage;
-            const txRes = await fetch(txUrl, {
+          const seenNext = new Set();
+          let nextUrl = baseUrl + '/v2/transactions?accountId=' + encodeURIComponent(acc.id) +
+            '&dateFrom=' + encodeURIComponent(fromDate) +
+            '&dateTo=' + encodeURIComponent(toDate);
+          let txPagesFetched = 0;
+
+          while (nextUrl && txPagesFetched < 40) {
+            if (seenNext.has(nextUrl)) break;
+            seenNext.add(nextUrl);
+            txPagesFetched++;
+
+            const txRes = await fetch(nextUrl, {
               method: 'GET',
               headers: buildPluggyHeaders({ 'X-API-KEY': apiKey })
             });
             if (!txRes.ok) {
+              if (txRes.status === 403) {
+                const errJ = await txRes.json().catch(function () { return null; });
+                if (errJ && String(errJ.error || '').toLowerCase().indexOf('rota não permitida') !== -1) {
+                  throw new Error('Atualize o código do Cloudflare Worker para liberar /v2/transactions (copie em Configurar Meu Pluggy).');
+                }
+              }
               throw new Error('Erro ao buscar transações de ' + bankName + ' (HTTP ' + txRes.status + ').');
             }
             const txJson = await txRes.json();
             const pageResults = Array.isArray(txJson && txJson.results) ? txJson.results : [];
             pageResults.forEach(function (it) { txList.push(it); });
-            txTotalPages = Math.max(1, Number(txJson && txJson.totalPages) || 1);
-            txPage++;
+
+            const rawNext = txJson && txJson.next ? String(txJson.next).trim() : '';
+            if (!rawNext) {
+              nextUrl = '';
+            } else if (rawNext.startsWith('?')) {
+              nextUrl = baseUrl + '/v2/transactions' + rawNext;
+            } else if (rawNext.startsWith('/')) {
+              nextUrl = baseUrl + rawNext;
+            } else if (/^https?:\/\//i.test(rawNext)) {
+              try {
+                const parsedNext = new URL(rawNext);
+                nextUrl = baseUrl + parsedNext.pathname + parsedNext.search;
+              } catch (e) {
+                nextUrl = '';
+              }
+            } else {
+              nextUrl = baseUrl + '/v2/transactions?accountId=' + encodeURIComponent(acc.id) +
+                '&dateFrom=' + encodeURIComponent(fromDate) +
+                '&dateTo=' + encodeURIComponent(toDate) +
+                '&after=' + encodeURIComponent(rawNext);
+            }
           }
 
           let validTxCount = 0;
