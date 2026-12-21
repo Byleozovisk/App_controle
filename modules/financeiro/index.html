@@ -70,6 +70,7 @@
         <button type="button" class="chip" data-filter="cartao"><span class="dot dot-cartao"></span>💳 Cartão</button>
         <button type="button" class="chip" data-filter="economia"><span class="dot dot-economia"></span>Economias</button>
         <button type="button" class="chip" data-filter="diario"><span class="dot dot-diario"></span>Diários</button>
+        <button type="button" class="chip" data-filter="transfer"><span class="dot dot-transfer"></span>⇄ Transferências</button>
       </div>
       <div class="filter-controls">
         <input type="search" id="finSearchInput" class="filter-search" placeholder="Buscar lançamento, categoria ou cartão..." aria-label="Buscar lançamentos" autocomplete="off">
@@ -245,7 +246,10 @@
           <h2 style="margin-bottom:2px"><span>Contas Correntes &amp; Extratos Recentes</span></h2>
           <span class="hint-txt" id="ofAccountsCount">0 contas registradas</span>
         </div>
-        <button type="button" class="btn btn-green btn-sm" id="btnOfReconcileAll">Conciliar Saldo Consolidado</button>
+        <div class="of-section-actions">
+          <button type="button" class="btn btn-sm" id="btnOfReprocessTransfers" title="Detecta pares Saída + Entrada entre suas contas e os consolida em uma Transferência (impacto R$ 0,00)">⇄ Consolidar Transferências</button>
+          <button type="button" class="btn btn-green btn-sm" id="btnOfReconcileAll">Conciliar Saldo Consolidado</button>
+        </div>
       </div>
       <div id="ofAccountsList" class="of-accounts-grid"></div>
     </div>
@@ -301,6 +305,28 @@
       <button type="button" class="pilar-btn" data-p="cartao" data-active="false">💳 Cartão</button>
       <button type="button" class="pilar-btn" data-p="economia" data-active="false">Economia</button>
       <button type="button" class="pilar-btn" data-p="diario" data-active="false">Diário</button>
+      <button type="button" class="pilar-btn" data-p="transfer" data-active="false">⇄ Transferência</button>
+    </div>
+
+    <div class="row-2 row-transfer" id="rowTransferAccounts" style="display:none">
+      <div class="fg">
+        <label for="fTransferFrom">De (conta origem)</label>
+        <select id="fTransferFrom">
+          <option value="Nubank">Nubank</option>
+          <option value="Itaú">Itaú</option>
+          <option value="Mercado Pago">Mercado Pago</option>
+          <option value="Porto Bank">Porto Bank</option>
+        </select>
+      </div>
+      <div class="fg">
+        <label for="fTransferTo">Para (conta destino)</label>
+        <select id="fTransferTo">
+          <option value="Nubank">Nubank</option>
+          <option value="Itaú" selected>Itaú</option>
+          <option value="Mercado Pago">Mercado Pago</option>
+          <option value="Porto Bank">Porto Bank</option>
+        </select>
+      </div>
     </div>
 
     <div class="fg">

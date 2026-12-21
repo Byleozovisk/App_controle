@@ -315,6 +315,7 @@
           applies = diff >= 0 && diff < inst;
         }
         if (!applies) return;
+        if (r.pilar === "transfer") return;
         if (r.pilar === "cartao") { sumCartao += amt; return; }
         if (r.pilar === "entrada") sumEntradas += amt;
         else if (r.pilar === "economia") sumEconomias += amt;

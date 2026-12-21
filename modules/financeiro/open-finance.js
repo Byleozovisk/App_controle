@@ -2556,16 +2556,244 @@
     return parseCsv(trimmed, fileName);
   }
 
+  // ===== TRANSFERÊNCIAS INTERNAS (pilar 'transfer') =====
+  // Pix/TED entre as 4 contas próprias NÃO é receita nem despesa: impacto líquido R$ 0,00.
+  const OWN_ACCOUNT_NAMES = ['Nubank', 'Itaú', 'Mercado Pago', 'Porto Bank'];
+  const OWN_ACCOUNT_BRAND = { 'Nubank': 'nubank', 'Itaú': 'itau', 'Mercado Pago': 'mercadopago', 'Porto Bank': 'porto' };
+  const TRANSFER_CATEGORY = 'Transferência Interna';
+
+  function normalizeOwnAccountName(raw) {
+    const b = bridge();
+    if (b && typeof b.normalizeOwnAccountName === 'function') return b.normalizeOwnAccountName(raw);
+    const br = resolveCardBrand(sanitizeCardLabelDigits(raw));
+    return (br !== 'default' && CARD_BRAND_MAP[br]) ? CARD_BRAND_MAP[br].bank : '';
+  }
+
+  function isoDayOfWeek(iso) {
+    const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return -1;
+    return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay();
+  }
+
+  // Mesma data ou até 1 dia útil (sexta -> sábado/domingo/segunda; sábado -> domingo/segunda)
+  function isWithinOneBusinessDay(isoA, isoB) {
+    if (!isoA || !isoB) return false;
+    if (isoA === isoB) return true;
+    const minIso = isoA < isoB ? isoA : isoB;
+    const maxIso = isoA < isoB ? isoB : isoA;
+    const calDiff = daysBetweenIso(minIso, maxIso);
+    if (calDiff === 0) return true;
+    if (calDiff > 3) return false;
+    const dow = isoDayOfWeek(minIso);
+    if (dow === 5) return calDiff <= 3;
+    if (dow === 6) return calDiff <= 2;
+    return calDiff <= 1;
+  }
+
+  function transferTextNorm(str) {
+    return stripAccents(decodeHtmlEntities(str))
+      .toLowerCase()
+      .replace(/[^a-z0-9 ]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function isCreditBillPaymentText(text) {
+    return (
+      /(pag(amento|to|\.)?|pgto\.?|deb(ito|\.)?\s*aut(omatico|\.)?)\s*(de\s*|da\s*|do\s*)?(fatura|cartao)/.test(text) ||
+      /fatura\s*(do\s*|de\s*|da\s*)?(cartao|credito|nubank|itau|itaucard|ourocard|credicard|bradescard|bradesco|santander|inter|c6|xp|btg|rico|mercado\s*pago|porto|amazon|picpay|bb|caixa|sicredi|sicoob|pan|neon|will|mastercard|visa|elo|amex|hipercard|digio|renner|riachuelo|atacadao|carrefour)/.test(text) ||
+      /cartao\s*de\s*credito/.test(text) ||
+      /\b(itaucard|ourocard|credicard|bradescard)\b/.test(text) ||
+      /^fatura\b/.test(text)
+    );
+  }
+
+  function isInvoicePaymentDesc(desc) {
+    return isCreditBillPaymentText(stripAccents(decodeHtmlEntities(desc)).toLowerCase());
+  }
+
+  const TRANSFER_DESC_RE = /\b(pix|ted|doc|transf\w*|envio\s*pix|entre\s*contas|mesma\s*titularidade|dinheiro\s*(?:recebido|enviado)|movimentacao\s*entre\s*contas)\b/;
+  const TRANSFER_STOPWORDS = [
+    'pix', 'transf', 'transferencia', 'transferencias', 'enviada', 'enviado', 'recebida', 'recebido',
+    'pelo', 'pela', 'para', 'de', 'banco', 'pagamentos', 'instituicao', 'conta', 'pagamento',
+    'valor', 'deposito', 'resgate', 'ltda', 'qrs', 'nubank', 'itau', 'mercado', 'pago', 'porto', 'bank',
+    'entre', 'contas', 'mesma', 'titularidade', 'dinheiro', 'movimentacao', 'envio'
+  ];
+
+  function ownerTokens(norm) {
+    return norm.split(' ').filter(function (w) {
+      return w.length >= 4 && !/\d/.test(w) && TRANSFER_STOPWORDS.indexOf(w) === -1;
+    });
+  }
+
+  // Descrição compatível com Pix/TED/DOC/Transferência ou com token de banco próprio / titular em comum
+  function isTransferCompatibleDesc(descOut, descIn, fromBank, toBank) {
+    if (isInvoicePaymentDesc(descOut) || isInvoicePaymentDesc(descIn)) return { ok: false, score: 0 };
+    const nOut = transferTextNorm(descOut);
+    const nIn = transferTextNorm(descIn);
+    const outIsTr = TRANSFER_DESC_RE.test(nOut);
+    const inIsTr = TRANSFER_DESC_RE.test(nIn);
+    const toBrand = OWN_ACCOUNT_BRAND[toBank] || '';
+    const fromBrand = OWN_ACCOUNT_BRAND[fromBank] || '';
+    const mentionsOwnBank = (toBrand && resolveCardBrand(nOut) === toBrand) || (fromBrand && resolveCardBrand(nIn) === fromBrand);
+    const tokOut = ownerTokens(nOut);
+    const tokIn = ownerTokens(nIn);
+    const sharedOwner = tokOut.some(function (w) { return tokIn.indexOf(w) !== -1; });
+    let ok = false;
+    if (outIsTr && inIsTr) ok = true;
+    else if ((outIsTr || inIsTr) && (mentionsOwnBank || sharedOwner)) ok = true;
+    else if (sharedOwner && mentionsOwnBank) ok = true;
+    if (!ok) return { ok: false, score: 0 };
+    let score = (outIsTr && inIsTr) ? 40 : 15;
+    if (mentionsOwnBank || sharedOwner) score += 30;
+    return { ok: true, score: score };
+  }
+
+  // Pareia débito x crédito entre as contas próprias (1-para-1, guloso por score).
+  // Retorna as transações originais com cada par substituído por 1 registro isInternalTransfer.
+  function pairInternalTransfers(rawTxs) {
+    const list = Array.isArray(rawTxs) ? rawTxs : [];
+    const debits = {};
+    const credits = {};
+    list.forEach(function (tx, i) {
+      if (!tx || tx.isInternalTransfer) return;
+      const amt = Number(tx.amount);
+      if (!isFinite(amt) || Math.abs(amt) < 0.005) return;
+      const ownBank = normalizeOwnAccountName(tx.bank);
+      if (!ownBank) return;
+      const cents = Math.round(Math.abs(amt) * 100);
+      const rec = {
+        idx: i,
+        tx: tx,
+        ownBank: ownBank,
+        cents: cents,
+        date: String(tx.date || '').slice(0, 10),
+        desc: String(tx.desc || ''),
+        externalId: String(tx.externalId || '')
+      };
+      const bucket = amt < 0 ? debits : credits;
+      if (!bucket[cents]) bucket[cents] = [];
+      bucket[cents].push(rec);
+    });
+
+    const candidates = [];
+    Object.keys(debits).forEach(function (cents) {
+      const cs = credits[cents];
+      if (!cs) return;
+      debits[cents].forEach(function (d) {
+        cs.forEach(function (c) {
+          if (d.ownBank === c.ownBank) return;
+          if (!isWithinOneBusinessDay(d.date, c.date)) return;
+          const compat = isTransferCompatibleDesc(d.desc, c.desc, d.ownBank, c.ownBank);
+          if (!compat.ok) return;
+          const days = daysBetweenIso(d.date, c.date);
+          let score = compat.score;
+          score += days === 0 ? 100 : (days === 1 ? 60 : 30);
+          if (d.date <= c.date) score += 10;
+          candidates.push({ d: d, c: c, score: score, days: days });
+        });
+      });
+    });
+    candidates.sort(function (a, b2) {
+      if (a.score !== b2.score) return b2.score - a.score;
+      if (a.days !== b2.days) return a.days - b2.days;
+      if (a.d.idx !== b2.d.idx) return a.d.idx - b2.d.idx;
+      return a.c.idx - b2.c.idx;
+    });
+
+    const usedIdx = new Set();
+    const pairByFirstIdx = {};
+    const skipIdx = new Set();
+    let pairedCount = 0;
+    let pairedTotal = 0;
+    candidates.forEach(function (cand) {
+      if (usedIdx.has(cand.d.idx) || usedIdx.has(cand.c.idx)) return;
+      usedIdx.add(cand.d.idx);
+      usedIdx.add(cand.c.idx);
+      const d = cand.d;
+      const c = cand.c;
+      const amount = round2(Math.abs(Number(d.tx.amount)));
+      const merged = {
+        date: d.date <= c.date ? d.date : c.date,
+        amount: amount,
+        desc: 'Transferência ' + d.ownBank + ' → ' + c.ownBank,
+        externalId: '',
+        isInternalTransfer: true,
+        fromAccount: d.ownBank,
+        toAccount: c.ownBank,
+        bank: d.ownBank + ' → ' + c.ownBank,
+        rawCategory: TRANSFER_CATEGORY,
+        pairedExternalIds: [d.externalId, c.externalId].filter(Boolean),
+        pairedDebit: { date: d.date, desc: d.desc, externalId: d.externalId, bank: d.ownBank, ruleId: d.tx._ruleId || '' },
+        pairedCredit: { date: c.date, desc: c.desc, externalId: c.externalId, bank: c.ownBank, ruleId: c.tx._ruleId || '' },
+        isFuturePending: Boolean(d.tx.isFuturePending || c.tx.isFuturePending)
+      };
+      const first = Math.min(d.idx, c.idx);
+      const second = Math.max(d.idx, c.idx);
+      pairByFirstIdx[first] = merged;
+      skipIdx.add(second);
+      pairedCount++;
+      pairedTotal = round2(pairedTotal + amount);
+    });
+
+    const out = [];
+    list.forEach(function (tx, i) {
+      if (skipIdx.has(i)) return;
+      if (Object.prototype.hasOwnProperty.call(pairByFirstIdx, i)) {
+        out.push(pairByFirstIdx[i]);
+        return;
+      }
+      out.push(tx);
+    });
+    return { transactions: out, pairedCount: pairedCount, pairedTotal: pairedTotal };
+  }
+
   // ===== DEDUPLICAÇÃO EM 2 NÍVEIS =====
-  function preparePreviewTransactions(rawTxs, invertSigns) {
+  function preparePreviewTransactions(rawTxsInput, invertSigns) {
     const b = bridge();
     const existingRules = (b && b.getState && Array.isArray(b.getState().rules)) ? b.getState().rules : [];
     const existingRuleIdSet = new Set(existingRules.map(function (r) { return String(r.id || ''); }));
+    const pairing = pairInternalTransfers(rawTxsInput);
+    const rawTxs = pairing.transactions;
+    const existingTransferRules = existingRules.filter(function (r) { return r && r.pilar === 'transfer'; });
+    const claimedTransferRuleIds = new Set();
+    const claimedLegacyRuleIds = new Set();
+    const trDayCounter = {};
+
+    // Localiza no Financeiro a perna antiga (Saída ou Entrada) já importada antes da consolidação
+    function findLegacyLegRuleId(leg, dir) {
+      if (!leg) return '';
+      const cents = Math.round(Math.abs(Number(leg.amount != null ? leg.amount : 0)) * 100);
+      const ext = sanitizeIdPart(leg.externalId);
+      const candIds = [];
+      if (ext.length >= 3 && !/^(0+|null|na|n_a|none|undefined)$/i.test(ext)) {
+        candIds.push(ext.length <= 34 ? ('of_' + ext) : ('of_' + ext.slice(0, 16) + '_' + hashStr(ext)));
+      }
+      if (leg.ruleId) candIds.push(String(leg.ruleId));
+      for (let i = 0; i < candIds.length; i++) {
+        const id = sanitizeIdPart(candIds[i]).slice(0, 48);
+        if (existingRuleIdSet.has(id) && !claimedLegacyRuleIds.has(id)) {
+          const rr = existingRules.find(function (r) { return r && String(r.id) === id; });
+          if (rr && rr.pilar !== 'transfer' && rr.pilar !== 'cartao') return id;
+        }
+      }
+      const nd = normalizeDescKey(leg.desc);
+      const hit = existingRules.find(function (r) {
+        if (!r || r.pilar === 'transfer' || r.pilar === 'cartao' || r.pilar === 'economia') return false;
+        if (claimedLegacyRuleIds.has(String(r.id))) return false;
+        const rDir = r.pilar === 'entrada' ? 'in' : 'out';
+        return String(r.startDate || '').slice(0, 10) === leg.date &&
+          rDir === dir &&
+          Math.round(Math.abs(Number(r.amount) || 0) * 100) === cents &&
+          normalizeDescKey(r.desc) === nd;
+      });
+      return hit ? String(hit.id) : '';
+    }
 
     // Conta ocorrências semânticas existentes no Financeiro (cross-device via Sheets), separando entrada vs saída
     const semanticExistingRules = {};
     existingRules.forEach(function (r) {
-      if (!r) return;
+      if (!r || r.pilar === 'transfer') return;
       const dir = r.pilar === 'entrada' ? 'in' : 'out';
       const key = String(r.startDate || '').slice(0, 10) + '|' + dir + '|' + Math.round(Math.abs(Number(r.amount) || 0) * 100) + '|' + normalizeDescKey(r.desc);
       if (!semanticExistingRules[key]) semanticExistingRules[key] = [];
@@ -2575,6 +2803,7 @@
     // Conta externalIds no lote para só confiar quando únicos
     const extIdCount = {};
     rawTxs.forEach(function (tx) {
+      if (tx.isInternalTransfer) return;
       const cleanExt = sanitizeIdPart(tx.externalId);
       if (cleanExt.length >= 3 && !/^(0+|null|na|n_a|none|undefined)$/i.test(cleanExt)) {
         extIdCount[cleanExt] = (extIdCount[cleanExt] || 0) + 1;
@@ -2594,6 +2823,78 @@
     const dayFpCounter = {};
     const prepared = indexed.map(function (entry) {
       const tx = entry.tx;
+
+      // ----- Transferência Interna consolidada (par Saída + Entrada entre contas próprias) -----
+      if (tx.isInternalTransfer) {
+        // "Inverter sinais" troca origem e destino (o pareamento em si é simétrico)
+        const fromAcc = invertSigns ? tx.toAccount : tx.fromAccount;
+        const toAcc = invertSigns ? tx.fromAccount : tx.toAccount;
+        const absAmount = round2(Math.abs(Number(tx.amount) || 0));
+        const trCents = Math.round(absAmount * 100);
+        let trId;
+        if (Array.isArray(tx.pairedExternalIds) && tx.pairedExternalIds.length === 2) {
+          trId = 'of_tr_' + hashStr(tx.pairedExternalIds.slice().sort().join('|'));
+        } else {
+          const trKey = tx.date + '|tr|' + trCents + '|' + fromAcc + '|' + toAcc;
+          const trIdx = trDayCounter[trKey] || 0;
+          trDayCounter[trKey] = trIdx + 1;
+          trId = 'of_tr_' + hashStr(trKey + '|' + trIdx);
+        }
+        trId = sanitizeIdPart(trId).slice(0, 48);
+
+        const trInRulesById = existingRuleIdSet.has(trId);
+        let trSemanticId = '';
+        if (!trInRulesById) {
+          const sem = existingTransferRules.find(function (r) {
+            if (claimedTransferRuleIds.has(String(r.id))) return false;
+            return Math.round(Math.abs(Number(r.amount) || 0) * 100) === trCents &&
+              normalizeOwnAccountName(r.fromAccount) === fromAcc &&
+              normalizeOwnAccountName(r.toAccount) === toAcc &&
+              isWithinOneBusinessDay(String(r.startDate || '').slice(0, 10), tx.date);
+          });
+          if (sem) {
+            trSemanticId = String(sem.id);
+            claimedTransferRuleIds.add(trSemanticId);
+          }
+        }
+        const trIsDup = trInRulesById || Boolean(trSemanticId);
+
+        const replacesRuleIds = [];
+        if (!trIsDup) {
+          const legDeb = findLegacyLegRuleId(Object.assign({}, tx.pairedDebit, { amount: absAmount }), invertSigns ? 'in' : 'out');
+          if (legDeb) { replacesRuleIds.push(legDeb); claimedLegacyRuleIds.add(legDeb); }
+          const legCred = findLegacyLegRuleId(Object.assign({}, tx.pairedCredit, { amount: absAmount }), invertSigns ? 'out' : 'in');
+          if (legCred) { replacesRuleIds.push(legCred); claimedLegacyRuleIds.add(legCred); }
+        }
+
+        const trIsFuture = Boolean(tx.isFuturePending);
+        return {
+          origIdx: entry.origIdx,
+          id: trId,
+          date: tx.date,
+          origAmount: absAmount,
+          signedAmount: 0,
+          absAmount: absAmount,
+          desc: 'Transferência ' + fromAcc + ' → ' + toAcc,
+          bank: fromAcc + ' → ' + toAcc,
+          pilar: 'transfer',
+          categoria: TRANSFER_CATEGORY,
+          rawCategory: TRANSFER_CATEGORY,
+          isFuturePending: trIsFuture,
+          status: trIsFuture ? 'previsto' : (tx.date <= getTodayStr() ? 'efetivado' : 'previsto'),
+          inRulesById: trInRulesById,
+          matchedRuleId: trSemanticId || '',
+          isDuplicate: trIsDup,
+          dupReason: trInRulesById ? 'Já importado' : (trSemanticId ? 'Já no Financeiro' : ''),
+          selected: !trIsDup,
+          isInternalTransfer: true,
+          fromAccount: fromAcc,
+          toAccount: toAcc,
+          replacesRuleIds: replacesRuleIds,
+          pairedExternalIds: Array.isArray(tx.pairedExternalIds) ? tx.pairedExternalIds.slice() : []
+        };
+      }
+
       const signedAmount = invertSigns ? round2(-tx.amount) : round2(tx.amount);
       const dir = signedAmount > 0 ? 'in' : 'out';
       const cents = Math.round(Math.abs(signedAmount) * 100);
@@ -3609,6 +3910,8 @@
       { date: dayClamped(6), amount: -28.50, desc: 'Uber *Trip Centro', externalId: 'sbx_' + ymTag + '_ubr', rawCategory: 'Transporte', bank: 'Nubank' },
       { date: dayClamped(7), amount: -348.75, desc: 'Supermercado Carrefour Bairro', externalId: 'sbx_' + ymTag + '_sup', rawCategory: 'Supermercado', bank: 'Itaú' },
       { date: dayClamped(8), amount: 650.00, desc: 'Pix recebido — Projeto Freelance', externalId: 'sbx_' + ymTag + '_pix', rawCategory: 'Pix', bank: 'Itaú' },
+      { date: dayClamped(8), amount: -800.00, desc: 'Pix enviado — Transferência para Nubank', externalId: 'sbx_' + ymTag + '_trout', rawCategory: 'Pix', bank: 'Itaú' },
+      { date: dayClamped(8), amount: 800.00, desc: 'Transferência recebida pelo Pix — Itaú', externalId: 'sbx_' + ymTag + '_trin', rawCategory: 'Pix', bank: 'Nubank' },
       { date: dayClamped(9), amount: -412.30, desc: 'Pagamento Fatura Mercado Pago', externalId: 'sbx_' + ymTag + '_fatmp', rawCategory: '', bank: 'Itaú' },
       { date: dayClamped(10), amount: -350.00, desc: 'Caixinha Reserva de Emergência Nubank', externalId: 'sbx_' + ymTag + '_cx', rawCategory: 'Reserva', bank: 'Nubank' },
       { date: dayClamped(11), amount: -55.90, desc: 'Netflix Assinatura Mensal', externalId: 'sbx_' + ymTag + '_ntf', rawCategory: 'Assinaturas', bank: 'Nubank' },
@@ -3811,7 +4114,7 @@
         if (Object.prototype.hasOwnProperty.call(userSelectedOverrides, r.origIdx)) {
           r.selected = userSelectedOverrides[r.origIdx];
         }
-        if (Object.prototype.hasOwnProperty.call(userPilarOverrides, r.origIdx)) {
+        if (!r.isInternalTransfer && Object.prototype.hasOwnProperty.call(userPilarOverrides, r.origIdx)) {
           r.pilar = userPilarOverrides[r.origIdx];
         }
       });
@@ -3856,11 +4159,19 @@
       let sumIn = 0;
       let sumOut = 0;
       let sumEco = 0;
+      let sumTransfer = 0;
+      let transferSelCount = 0;
+      let transferTotal = 0;
       rows.forEach(function (r) {
         if (r.isDuplicate) dupCount++;
+        if (r.pilar === 'transfer') transferTotal++;
         if (!r.selected) return;
         txSelCount++;
-        if (r.pilar === 'entrada') sumIn += r.absAmount;
+        // Transferência Interna: contada à parte, NUNCA em Entradas/Saídas/Economias
+        if (r.pilar === 'transfer') {
+          transferSelCount++;
+          sumTransfer += r.absAmount;
+        } else if (r.pilar === 'entrada') sumIn += r.absAmount;
         else if (r.pilar === 'economia') sumEco += r.absAmount;
         else sumOut += r.absAmount;
       });
@@ -3906,6 +4217,9 @@
         sumIn: round2(sumIn),
         sumOut: round2(sumOut),
         sumEco: round2(sumEco),
+        sumTransfer: round2(sumTransfer),
+        transferSelCount: transferSelCount,
+        transferTotal: transferTotal,
         ccTotal: ccRows.length,
         ccSelCount: ccSelCount,
         ccDupCount: ccDupCount,
@@ -3985,7 +4299,41 @@
       let tabContentHtml = '';
 
       if (activePreviewTab === 'tx') {
+        const trLegsRemoved = rows.reduce(function (acc, r) { return acc + ((r.isInternalTransfer && Array.isArray(r.replacesRuleIds)) ? r.replacesRuleIds.length : 0); }, 0);
+        const transferBannerHtml = s.transferTotal > 0
+          ? (
+            '<div class="of-tr-banner"><span aria-hidden="true">⇄</span><span>' +
+              esc(s.transferTotal + ' transferência(s) interna(s) entre suas contas (' + formatBRL(s.sumTransfer) + ' selecionadas) — ' +
+              (s.transferTotal * 2) + ' linhas duplicadas (Saída + Entrada) consolidadas para não inflar Entradas/Saídas.' +
+              (trLegsRemoved > 0 ? (' ' + trLegsRemoved + ' lançamento(s) antigo(s) serão substituídos.') : '')) +
+            '</span></div>'
+          )
+          : '';
         const listHtml = rows.map(function (r, idx) {
+          if (r.isInternalTransfer || r.pilar === 'transfer') {
+            const consolidates = Array.isArray(r.replacesRuleIds) && r.replacesRuleIds.length > 0;
+            return (
+              '<div class="of-tx-row is-transfer' + (r.isDuplicate ? ' is-dup' : '') + '" data-idx="' + idx + '">' +
+                '<input type="checkbox" class="of-tx-chk" data-tx-chk="' + idx + '"' + (r.selected ? ' checked' : '') + ' aria-label="Selecionar transferência">' +
+                '<div class="of-tx-main">' +
+                  '<div class="of-tx-desc" title="' + esc(r.desc) + '"><span class="tr-icon" aria-hidden="true">⇄</span> ' + esc(r.desc) + '</div>' +
+                  '<div class="of-tx-meta">' +
+                    '<span>' + esc(formatDateBR(r.date)) + '</span>' +
+                    '<span class="of-badge of-badge-transfer">⇄ Transferência Interna</span>' +
+                    '<span class="of-tr-route">' + esc(r.fromAccount) + ' → ' + esc(r.toAccount) + '</span>' +
+                    '<span class="of-badge of-badge-muted">Não altera saldo consolidado</span>' +
+                    (consolidates ? '<span class="of-badge of-badge-blue">Consolida par existente</span>' : '') +
+                    (r.isFuturePending ? '<span class="of-badge of-badge-blue">Agendado</span>' : '') +
+                    (r.isDuplicate ? '<span class="of-badge of-badge-amber">' + esc(r.dupReason || 'Já importado') + '</span>' : '') +
+                  '</div>' +
+                '</div>' +
+                '<select class="of-pilar-sel" data-tx-pilar="' + idx + '" aria-label="Pilar" disabled>' +
+                  '<option value="transfer" selected>⇄ Transferência</option>' +
+                '</select>' +
+                '<div class="of-tx-amt c-transfer">' + esc(formatBRL(r.absAmount)) + '</div>' +
+              '</div>'
+            );
+          }
           const valCls = r.pilar === 'entrada' ? 'c-green' : (r.pilar === 'economia' ? 'c-amber' : (r.pilar === 'diario' ? 'c-purple' : 'c-red'));
           const displaySigned = r.pilar === 'entrada' ? r.absAmount : -r.absAmount;
           return (
@@ -4029,6 +4377,7 @@
             '<div class="of-sum-pill"><span>Saídas &amp; Diários</span><strong class="c-red">' + esc(formatBRL(s.sumOut)) + '</strong></div>' +
             '<div class="of-sum-pill"><span>Economias / Aportes</span><strong class="c-amber">' + esc(formatBRL(s.sumEco)) + '</strong></div>' +
           '</div>' +
+          transferBannerHtml +
           '<div class="of-preview-list" id="ofPreviewList">' +
             (listHtml || '<div class="of-empty">Nenhuma transação de conta corrente neste lote.</div>') +
           '</div>';
@@ -4356,7 +4705,7 @@
           const sel = e.target.closest('[data-tx-pilar]');
           if (sel) {
             const idx = Number(sel.dataset.txPilar);
-            if (rows[idx]) {
+            if (rows[idx] && !rows[idx].isInternalTransfer) {
               rows[idx].pilar = sel.value;
               userPilarOverrides[rows[idx].origIdx] = sel.value;
               renderPreview('[data-tx-pilar="' + idx + '"]');
@@ -4436,6 +4785,14 @@
           balance: acc.balance !== null && acc.balance !== undefined ? acc.balance : ofState.accounts[idx].balance
         };
       } else {
+        // Conta real chegou: remove placeholder manual da mesma instituição (saldo bancário já reflete tudo)
+        if (acc.source !== 'manual') {
+          const accBrand = resolveCardBrand((acc.bank || '') + ' ' + (acc.name || ''));
+          if (accBrand !== 'default' && !/poupan/i.test(String(acc.name || ''))) {
+            const phId = 'acc_manual_' + accBrand;
+            ofState.accounts = ofState.accounts.filter(function (a) { return !(a && a.id === phId); });
+          }
+        }
         ofState.accounts.unshift(acc);
       }
     });
@@ -4506,9 +4863,32 @@
     const selectedTxs = (rows || []).filter(function (r) { return r.selected; });
     const batchTxIds = new Set();
     const rulesToImport = [];
+    const legacyIdsByTransferId = {};
     selectedTxs.forEach(function (r) {
       if (!r || !r.id || batchTxIds.has(r.id)) return;
       batchTxIds.add(r.id);
+      if (r.pilar === 'transfer' && r.isInternalTransfer) {
+        // Transferência histórica do banco: já refletida nos saldos reais -> NUNCA ajusta saldo individual
+        const legIds = (r.replacesRuleIds || []).filter(Boolean).map(String);
+        if (legIds.length) legacyIdsByTransferId[r.id] = legIds;
+        rulesToImport.push({
+          id: r.id,
+          pilar: 'transfer',
+          desc: r.desc,
+          amount: r.absAmount,
+          startDate: r.date,
+          freq: 'once',
+          installments: 1,
+          categoria: TRANSFER_CATEGORY,
+          fromAccount: r.fromAccount,
+          toAccount: r.toAccount,
+          transferSource: 'openfinance',
+          status: r.status || (r.date <= getTodayStr() ? 'efetivado' : 'previsto'),
+          replacesRuleId: (!r.inRulesById && r.matchedRuleId) ? r.matchedRuleId : '',
+          criadoEm: nowIso
+        });
+        return;
+      }
       rulesToImport.push({
         id: r.id,
         pilar: r.pilar,
@@ -4526,11 +4906,25 @@
 
     const txResult = b.importRules(rulesToImport, { silent: true, replaceExistingIds: true });
 
+    // Upgrade atômico: só remove as 2 pernas antigas (Saída + Entrada) das transferências confirmadas em state.rules
+    const legacyTransferIds = Object.keys(legacyIdsByTransferId);
+    if (legacyTransferIds.length && typeof b.removeRulesByIds === 'function') {
+      const confirmedRuleIds = new Set((Array.isArray(b.getState().rules) ? b.getState().rules : []).map(function (rr) { return String(rr && rr.id || ''); }));
+      const confirmedLegacyIds = [];
+      legacyTransferIds.forEach(function (trId) {
+        if (confirmedRuleIds.has(trId)) {
+          legacyIdsByTransferId[trId].forEach(function (oldId) { confirmedLegacyIds.push(oldId); });
+        }
+      });
+      if (confirmedLegacyIds.length) b.removeRulesByIds(confirmedLegacyIds, { silent: true });
+    }
+
     selectedTxs.forEach(function (r) {
       ofState.importedIds[r.id] = {
         at: nowIso,
         date: r.date,
-        amount: r.absAmount
+        amount: r.absAmount,
+        bank: r.bank || ''
       };
     });
 
@@ -4990,7 +5384,7 @@
       }
     }
 
-    const srcLabels = { ofx: 'OFX', csv: 'CSV', json: 'JSON', pluggy: 'Pluggy', sandbox: 'Sandbox' };
+    const srcLabels = { ofx: 'OFX', csv: 'CSV', json: 'JSON', pluggy: 'Pluggy', sandbox: 'Sandbox', manual: 'Manual' };
 
     // 1. Contas Correntes
     const visibleAccounts = (ofState.accounts || []).filter(function (a) { return a && !isCreditAccount(a); });
@@ -5358,8 +5752,201 @@
     }
   }
 
+  // ===== TRANSFERÊNCIAS: SALDOS INDIVIDUAIS (manuais) & REPROCESSAMENTO =====
+  function getLastSyncAt() {
+    return String(ofState.lastSyncAt || '');
+  }
+
+  function findBankAccountByBrand(brandKey) {
+    const banks = (ofState.accounts || []).filter(function (a) { return a && !isCreditAccount(a); });
+    const matches = banks.filter(function (a) {
+      return resolveCardBrand(sanitizeCardLabelDigits((a.bank || '') + ' ' + (a.name || ''))) === brandKey;
+    });
+    if (!matches.length) return null;
+    matches.sort(function (x, y) {
+      const xs = /poupan/i.test(String(x.name || '')) ? 1 : 0;
+      const ys = /poupan/i.test(String(y.name || '')) ? 1 : 0;
+      if (xs !== ys) return xs - ys;
+      const xp = x.source === 'pluggy' ? 0 : 1;
+      const yp = y.source === 'pluggy' ? 0 : 1;
+      return xp - yp;
+    });
+    return matches[0];
+  }
+
+  // Ajusta saldos individuais: origem -= delta, destino += delta (soma líquida = 0). Atômico.
+  // delta negativo reverte (usado ao editar/excluir). Não toca lançamentos históricos do banco.
+  function applyManualTransferDelta(fromAccount, toAccount, delta) {
+    const fromName = normalizeOwnAccountName(fromAccount);
+    const toName = normalizeOwnAccountName(toAccount);
+    const d = Number(delta);
+    if (!fromName || !toName || fromName === toName) return { applied: false, reason: 'invalid_accounts' };
+    if (!isFinite(d) || Math.abs(d) < 0.005) return { applied: false, reason: 'invalid_amount' };
+    const banks = (ofState.accounts || []).filter(function (a) { return a && !isCreditAccount(a); });
+    if (!banks.length) return { applied: false, reason: 'no_accounts' };
+
+    const fromBrand = OWN_ACCOUNT_BRAND[fromName];
+    const toBrand = OWN_ACCOUNT_BRAND[toName];
+    let fromAcc = findBankAccountByBrand(fromBrand);
+    let toAcc = findBankAccountByBrand(toBrand);
+
+    // Valida ANTES de mexer em qualquer saldo (aborta atomicamente se não numérico)
+    if (fromAcc && !isNumericValue(fromAcc.balance)) return { applied: false, reason: 'invalid_balance' };
+    if (toAcc && !isNumericValue(toAcc.balance)) return { applied: false, reason: 'invalid_balance' };
+
+    const nowIso = new Date().toISOString();
+    function makePlaceholder(name, brandKey) {
+      return {
+        id: 'acc_manual_' + brandKey,
+        source: 'manual',
+        bank: name,
+        name: 'Conta Corrente',
+        acctMask: '',
+        type: 'CHECKING',
+        balance: 0,
+        balanceDate: getTodayStr(),
+        txCount: 0,
+        updatedAt: nowIso
+      };
+    }
+    let createdFrom = false;
+    let createdTo = false;
+    if (!fromAcc) { fromAcc = makePlaceholder(fromName, fromBrand); createdFrom = true; }
+    if (!toAcc) { toAcc = makePlaceholder(toName, toBrand); createdTo = true; }
+
+    fromAcc.balance = round2(Number(fromAcc.balance) - d);
+    toAcc.balance = round2(Number(toAcc.balance) + d);
+    fromAcc.updatedAt = nowIso;
+    toAcc.updatedAt = nowIso;
+    if (createdFrom) ofState.accounts.push(fromAcc);
+    if (createdTo) ofState.accounts.push(toAcc);
+    saveOfState();
+    try { render(); } catch (e) {}
+    return {
+      applied: true,
+      reason: '',
+      fromAccount: fromName,
+      toAccount: toName,
+      fromBalance: fromAcc.balance,
+      toBalance: toAcc.balance
+    };
+  }
+
+  // Infere a conta própria de um lançamento legado (2 linhas) com segurança; vazio se ambíguo
+  function inferLegacyOwnBank(rule) {
+    const imp = ofState.importedIds && ofState.importedIds[String(rule.id)];
+    const fromImp = (imp && imp.bank) ? normalizeOwnAccountName(imp.bank) : '';
+    if (fromImp) return fromImp;
+    const fromRule = normalizeOwnAccountName(rule.bank);
+    if (fromRule) return fromRule;
+    const t = transferTextNorm(rule.desc);
+    if (/^transferencia (enviada|recebida) pelo pix/.test(t)) return 'Nubank';
+    if (/^pix (transf|qrs)\b/.test(t)) return 'Itaú';
+    if (/^transferencia pix (enviada|recebida)/.test(t)) return 'Mercado Pago';
+    return '';
+  }
+
+  // Reprocessa lançamentos já existentes em state.rules: pares Saída + Entrada -> 1 Transferência Interna
+  function reprocessExistingTransfers(opts) {
+    const b = bridge();
+    const empty = { pairsConsolidated: 0, removedRules: 0, totalDistortionRemoved: 0 };
+    if (!b || !b.getState) return empty;
+    const rules = Array.isArray(b.getState().rules) ? b.getState().rules : [];
+    const existingIds = new Set(rules.map(function (r) { return String(r && r.id || ''); }));
+    const pseudo = [];
+    rules.forEach(function (r) {
+      if (!r || r.freq !== 'once') return;
+      if (['saida', 'diario', 'entrada'].indexOf(r.pilar) === -1) return;
+      if (isInvoicePaymentDesc(r.desc) || stripAccents(String(r.categoria || '')).toLowerCase().indexOf('cartao de credito') !== -1) return;
+      const amt = round2(Math.abs(Number(r.amount) || 0));
+      if (amt <= 0 || !r.startDate) return;
+      const own = inferLegacyOwnBank(r);
+      if (!own) return;
+      pseudo.push({
+        date: String(r.startDate).slice(0, 10),
+        amount: r.pilar === 'entrada' ? amt : -amt,
+        desc: String(r.desc || ''),
+        externalId: String(r.id),
+        bank: own,
+        _ruleId: String(r.id)
+      });
+    });
+
+    const pairing = pairInternalTransfers(pseudo);
+    const newTransfers = [];
+    const legsByTransferId = {};
+    pairing.transactions.forEach(function (tx) {
+      if (!tx || !tx.isInternalTransfer) return;
+      const legIds = [tx.pairedDebit && tx.pairedDebit.ruleId, tx.pairedCredit && tx.pairedCredit.ruleId].filter(Boolean);
+      if (legIds.length !== 2) return;
+      const trId = sanitizeIdPart('of_tr_' + hashStr(legIds.slice().sort().join('|'))).slice(0, 48);
+      if (existingIds.has(trId)) return;
+      legsByTransferId[trId] = legIds;
+      newTransfers.push({
+        id: trId,
+        pilar: 'transfer',
+        desc: tx.desc,
+        amount: tx.amount,
+        startDate: tx.date,
+        freq: 'once',
+        installments: 1,
+        categoria: TRANSFER_CATEGORY,
+        fromAccount: tx.fromAccount,
+        toAccount: tx.toAccount,
+        transferSource: 'openfinance',
+        status: tx.date <= getTodayStr() ? 'efetivado' : 'previsto',
+        criadoEm: new Date().toISOString()
+      });
+    });
+
+    if (!newTransfers.length) return empty;
+    const totalDistortion = round2(newTransfers.reduce(function (acc, t) { return acc + t.amount; }, 0));
+    if (opts && opts.dryRun) {
+      return { pairsConsolidated: newTransfers.length, removedRules: newTransfers.length * 2, totalDistortionRemoved: totalDistortion, dryRun: true };
+    }
+
+    // Insere as transferências e só remove as pernas antigas das que realmente entraram
+    b.importRules(newTransfers, { silent: true, replaceExistingIds: true });
+    const nowRules = Array.isArray(b.getState().rules) ? b.getState().rules : [];
+    const nowIds = new Set(nowRules.map(function (r) { return String(r && r.id || ''); }));
+    const confirmed = newTransfers.filter(function (t) { return nowIds.has(t.id); });
+    const idsToRemove = [];
+    confirmed.forEach(function (t) { (legsByTransferId[t.id] || []).forEach(function (id) { idsToRemove.push(id); }); });
+    const rem = (idsToRemove.length && typeof b.removeRulesByIds === 'function')
+      ? b.removeRulesByIds(idsToRemove, { silent: true })
+      : { removedCount: 0 };
+    const nowIso = new Date().toISOString();
+    confirmed.forEach(function (t) {
+      ofState.importedIds[t.id] = { at: nowIso, date: t.startDate, amount: t.amount, bank: t.fromAccount + ' → ' + t.toAccount };
+    });
+    saveOfState();
+    if (typeof b.renderAll === 'function') b.renderAll();
+    try { render(); } catch (e) {}
+    const confirmedTotal = round2(confirmed.reduce(function (acc, t) { return acc + t.amount; }, 0));
+    return {
+      pairsConsolidated: confirmed.length,
+      removedRules: rem.removedCount || 0,
+      totalDistortionRemoved: confirmedTotal
+    };
+  }
+
   // ===== WIRE EVENTS =====
   function initEvents() {
+    const btnReprocessTr = document.getElementById('btnOfReprocessTransfers');
+    if (btnReprocessTr) {
+      btnReprocessTr.addEventListener('click', function () {
+        const res = reprocessExistingTransfers();
+        if (res.pairsConsolidated > 0) {
+          showLocalFeedback(
+            'ok',
+            '⇄ ' + res.pairsConsolidated + ' transferência(s) interna(s) consolidada(s) (' + res.removedRules +
+              ' lançamentos duplicados removidos). ' + formatBRL(res.totalDistortionRemoved) + ' deixaram de inflar Entradas e Saídas.'
+          );
+        } else {
+          showLocalFeedback('ok', '⇄ Nenhum par Saída + Entrada entre suas contas encontrado para consolidar.');
+        }
+      });
+    }
     const fileInput = document.getElementById('ofFileInput');
     const dropzone = document.getElementById('ofDropzone');
     const btnPick = document.getElementById('btnOfPickFile');
@@ -5617,7 +6204,14 @@
     syncCardsFromSheets: syncCardsFromSheets,
     openEditCardModal: openEditCardModal,
     openConfig: function () { openPluggyConfigModal(''); },
+    applyManualTransferDelta: applyManualTransferDelta,
+    getLastSyncAt: getLastSyncAt,
+    reprocessExistingTransfers: reprocessExistingTransfers,
     _parsers: {
+      pairInternalTransfers: pairInternalTransfers,
+      isWithinOneBusinessDay: isWithinOneBusinessDay,
+      normalizeOwnAccountName: normalizeOwnAccountName,
+      isTransferCompatibleDesc: isTransferCompatibleDesc,
       parseOfx: parseOfx,
       parseCsv: parseCsv,
       parseJsonOpenFinance: parseJsonOpenFinance,
