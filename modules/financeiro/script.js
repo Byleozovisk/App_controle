@@ -2453,6 +2453,9 @@ function replaceTable(ss, tableName, rows, formatsCb) {
   if (sh.getLastRow() > 1) {
     sh.getRange(2, 1, sh.getLastRow() - 1, Math.max(headers.length, sh.getLastColumn())).clearContent();
   }
+  if (sh.getMaxRows() > 1) {
+    sh.getRange(2, 1, sh.getMaxRows() - 1, Math.max(headers.length, sh.getLastColumn())).clearDataValidations();
+  }
   if (rows.length > 0) {
     sh.getRange(2, 1, rows.length, headers.length).setValues(rows);
     if (formatsCb) formatsCb(sh, rows.length);
