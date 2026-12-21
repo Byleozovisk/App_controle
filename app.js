@@ -3,7 +3,7 @@
 
   var TAB_KEY = "controle-vida-tab";
   var SIDEBAR_KEY = "controle-vida-sidebar-collapsed";
-  var APP_VERSION = "1.0.3";
+  var APP_VERSION = "1.0.4";
   var REPO_SLUG = "Byleozovisk/App_controle";
 
   var MODULES = [
@@ -148,7 +148,8 @@
     document.title = mod.label + " • Controle Vida";
 
     if (activeId === "inicio" && frames.inicio) {
-      try { frames.inicio.contentWindow.postMessage({ type: "cv-refresh" }, "*"); } catch (e) {}
+      var targetOrigin = window.location.origin !== "null" ? window.location.origin : "*";
+      try { frames.inicio.contentWindow.postMessage({ type: "cv-refresh" }, targetOrigin); } catch (e) {}
     }
   }
 
@@ -161,9 +162,10 @@
   };
 
   function broadcastTheme(theme) {
+    var targetOrigin = window.location.origin !== "null" ? window.location.origin : "*";
     Object.keys(frames).forEach(function (k) {
       try {
-        frames[k].contentWindow.postMessage({ type: "cv-theme", theme: theme }, "*");
+        frames[k].contentWindow.postMessage({ type: "cv-theme", theme: theme }, targetOrigin);
       } catch (e) {}
     });
   }

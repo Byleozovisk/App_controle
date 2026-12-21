@@ -1,4 +1,4 @@
-const CACHE_NAME = "controle-vida-v47";
+const CACHE_NAME = "controle-vida-v56";
 const APP_ASSETS = [
   "./",
   "./index.html",
@@ -21,6 +21,7 @@ const APP_ASSETS = [
   "./modules/financeiro/index.html",
   "./modules/financeiro/style.css",
   "./modules/financeiro/script.js",
+  "./modules/financeiro/open-finance.js",
   "./modules/saude/index.html",
   "./modules/saude/style.css",
   "./modules/saude/script.js",

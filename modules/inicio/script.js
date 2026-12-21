@@ -289,7 +289,7 @@
     var dailyMode = fin.dailyMode || "from_today";
     var skipped = Array.isArray(fin.skippedDailyDates) ? fin.skippedDailyDates : [];
 
-    var curEntradas = 0, curSaidas = 0, curEconomias = 0, curClosing = runningBalance;
+    var curEntradas = 0, curSaidas = 0, curEconomias = 0, curCartao = 0, curClosing = runningBalance;
     var cursorYm = startYm;
     var guard = 0;
 
@@ -297,7 +297,7 @@
       guard++;
       var parts = cursorYm.split("-").map(Number);
       var totalDays = new Date(parts[0], parts[1], 0).getDate();
-      var sumEntradas = 0, sumSaidas = 0, sumEconomias = 0, sumDiarios = 0;
+      var sumEntradas = 0, sumSaidas = 0, sumEconomias = 0, sumDiarios = 0, sumCartao = 0;
 
       rules.forEach(function (r) {
         if (!r || !r.startDate) return;
@@ -315,6 +315,8 @@
           applies = diff >= 0 && diff < inst;
         }
         if (!applies) return;
+        if (r.pilar === "transfer") return;
+        if (r.pilar === "cartao") { sumCartao += amt; return; }
         if (r.pilar === "entrada") sumEntradas += amt;
         else if (r.pilar === "economia") sumEconomias += amt;
         else if (r.pilar === "diario") sumDiarios += amt;
@@ -335,6 +337,7 @@
         curEntradas = Math.round(sumEntradas * 100) / 100;
         curSaidas = Math.round((sumSaidas + sumDiarios) * 100) / 100;
         curEconomias = Math.round(sumEconomias * 100) / 100;
+        curCartao = Math.round(sumCartao * 100) / 100;
         curClosing = runningBalance;
       }
       cursorYm = ymAdd(cursorYm, 1);
@@ -347,6 +350,7 @@
       entradas: curEntradas,
       saidas: curSaidas,
       economias: curEconomias,
+      cartao: curCartao,
       saldoProj: curClosing,
       caixinhas: caixinhas
     };

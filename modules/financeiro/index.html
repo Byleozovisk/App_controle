@@ -26,6 +26,7 @@
       <button class="tab" role="tab" aria-selected="true" data-tab="dia"><span class="tab-long">Previsão </span>Dia a Dia</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="resumo"><span class="tab-long">Resumo &amp; </span>Mês a Mês</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="economias">Economias</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="openfinance"><span class="tab-long">Open </span>Finance</button>
     </div>
     <button type="button" class="sync-btn" id="btnSync" title="Sincronizar dados com Google Sheets">
       <span class="sdot" id="syncDot"></span>
@@ -63,13 +64,25 @@
 
     <div class="filter-bar">
       <div class="chips" id="filterChips">
-        <button class="chip active" data-filter="todos">Todos</button>
-        <button class="chip" data-filter="entrada"><span class="dot dot-entrada"></span>Entradas</button>
-        <button class="chip" data-filter="saida"><span class="dot dot-saida"></span>Saídas</button>
-        <button class="chip" data-filter="economia"><span class="dot dot-economia"></span>Economias</button>
-        <button class="chip" data-filter="diario"><span class="dot dot-diario"></span>Diários</button>
+        <button type="button" class="chip active" data-filter="todos">Todos</button>
+        <button type="button" class="chip" data-filter="entrada"><span class="dot dot-entrada"></span>Entradas</button>
+        <button type="button" class="chip" data-filter="saida"><span class="dot dot-saida"></span>Saídas</button>
+        <button type="button" class="chip" data-filter="cartao"><span class="dot dot-cartao"></span>💳 Cartão</button>
+        <button type="button" class="chip" data-filter="economia"><span class="dot dot-economia"></span>Economias</button>
+        <button type="button" class="chip" data-filter="diario"><span class="dot dot-diario"></span>Diários</button>
+        <button type="button" class="chip" data-filter="transfer"><span class="dot dot-transfer"></span>⇄ Transferências</button>
       </div>
-      <span class="hint-txt">Toque em qualquer dia para inspecionar ou lançar</span>
+      <div class="filter-controls">
+        <input type="search" id="finSearchInput" class="filter-search" placeholder="Buscar lançamento, categoria ou cartão..." aria-label="Buscar lançamentos" autocomplete="off">
+        <select id="finCatFilter" class="filter-sel" aria-label="Filtrar por categoria">
+          <option value="">Todas categorias</option>
+        </select>
+        <select id="finCardFilter" class="filter-sel" aria-label="Filtrar por cartão de crédito" hidden>
+          <option value="">Todos os cartões</option>
+        </select>
+        <button type="button" class="chip chip-inst" id="finInstFilter" aria-pressed="false" hidden>Parcelados</button>
+      </div>
+      <div class="active-filter-strip" id="activeFilterStrip" hidden></div>
     </div>
 
     <div class="split-day">
@@ -95,10 +108,10 @@
         </div>
       </div>
 
-      <!-- INSPETOR FIXO NO PC -->
+      <!-- LATERAL: INSPETOR E CAIXINHAS NO PC -->
       <aside class="desktop-side">
-        <div class="card" id="desktopInspectorCard"></div>
-        <div class="card" id="desktopCaixinhasMini"></div>
+        <div class="card desktop-only-card" id="desktopInspectorCard"></div>
+        <div class="card desktop-only-card" id="desktopCaixinhasMini"></div>
       </aside>
     </div>
   </section>
@@ -107,14 +120,18 @@
   <section class="panel" id="panel-resumo">
     <div class="resumo-grid" id="resumoKpis"></div>
 
-    <div class="card" style="margin-bottom:14px">
-      <h2>
-        <span>Projeção de Saldo — Próximos 12 Meses</span>
-        <span class="hint-txt">Transporte automático de saldo</span>
-      </h2>
-      <div class="chart-box">
-        <canvas id="chart12m"></canvas>
+    <div class="resumo-charts-grid">
+      <div class="card">
+        <h2>
+          <span>Projeção de Saldo — Próximos 12 Meses</span>
+          <span class="hint-txt">Transporte automático de saldo</span>
+        </h2>
+        <div class="chart-box">
+          <canvas id="chart12m"></canvas>
+        </div>
       </div>
+
+      <div class="card cat-spend-card" id="catSpendCard"></div>
     </div>
 
     <div class="card" style="padding:0;overflow:hidden">
@@ -159,6 +176,119 @@
       <div id="recRulesList" class="insp-list"></div>
     </div>
   </section>
+
+  <!-- ABA 4: OPEN FINANCE -->
+  <section class="panel" id="panel-openfinance">
+    <div class="kpi-grid" id="kpiOpenFinance"></div>
+
+    <div class="of-grid">
+      <!-- CAMADA 1: IMPORTADOR LOCAL 100% GRÁTIS E OFFLINE -->
+      <div class="card of-card">
+        <div class="of-card-head">
+          <div>
+            <h2><span>Importar Extrato Local</span></h2>
+            <p class="of-card-sub">Leitura 100% no seu aparelho. Nenhum dado bancário sai do navegador.</p>
+          </div>
+          <span class="of-badge of-badge-green">Grátis &bull; Offline</span>
+        </div>
+
+        <div class="of-dropzone" id="ofDropzone" role="button" tabindex="0" aria-label="Selecionar ou arrastar arquivo OFX, QFX, CSV ou JSON">
+          <div class="of-dz-icon" aria-hidden="true">📄</div>
+          <div class="of-dz-title">Arraste seu extrato aqui ou toque para escolher</div>
+          <div class="of-dz-sub">Suporta <strong>OFX / QFX</strong>, <strong>CSV</strong> (Nubank, Mercado Pago, Itaú, Porto Bank) e <strong>JSON Open Finance / Pluggy</strong></div>
+        </div>
+        <input type="file" id="ofFileInput" accept=".ofx,.qfx,.csv,.txt,.json" hidden>
+
+        <div id="ofLocalFeedback" class="of-feedback" hidden></div>
+
+        <label class="of-toggle-lbl of-ignore-credit-lbl">
+          <input type="checkbox" id="ofChkImportCredit" checked>
+          <span>Importar compras de Cartão de Crédito na importação local e no Meu Pluggy (pilar Cartão — não altera saldo em conta; Cartão Porto permanece manual)</span>
+        </label>
+
+        <div class="of-actions">
+          <button type="button" class="btn btn-brand" id="btnOfPickFile">Selecionar Extrato</button>
+          <button type="button" class="btn" id="btnOfSandbox">Testar com Dados Simulados (Sandbox Open Finance)</button>
+        </div>
+      </div>
+
+      <!-- CAMADA 2: CONEXÃO AUTOMÁTICA MEU PLUGGY -->
+      <div class="card of-card">
+        <div class="of-card-head">
+          <div>
+            <h2><span>Conexão Automática (Meu Pluggy)</span></h2>
+            <p class="of-card-sub">Open Finance Brasil oficial (somente leitura) com plano gratuito para uso pessoal.</p>
+          </div>
+          <span class="of-badge of-badge-blue">Até 5 bancos grátis</span>
+        </div>
+
+        <div class="of-privacy-pills">
+          <span class="of-badge of-badge-muted">🔒 Somente leitura</span>
+          <span class="of-badge of-badge-muted">🛡️ Sem senha no app</span>
+          <span class="of-badge of-badge-muted">☁️ Suporte a Proxy HTTPS</span>
+        </div>
+
+        <div class="of-status-box" id="ofPluggyStatus">
+          Conexão automática ainda não configurada neste aparelho.
+        </div>
+
+        <div class="of-actions">
+          <button type="button" class="btn" id="btnOfConfigPluggy">Configurar Meu Pluggy</button>
+          <button type="button" class="btn btn-brand" id="btnOfSyncPluggy">Sincronizar Agora</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- CONTAS CORRENTES & EXTRATOS RECENTES -->
+    <div class="card" style="margin-top:14px">
+      <div class="of-section-head">
+        <div>
+          <h2 style="margin-bottom:2px"><span>Contas Correntes &amp; Extratos Recentes</span></h2>
+          <span class="hint-txt" id="ofAccountsCount">0 contas registradas</span>
+        </div>
+        <div class="of-section-actions">
+          <button type="button" class="btn btn-sm" id="btnOfReprocessTransfers" title="Detecta pares Saída + Entrada entre suas contas e os consolida em uma Transferência (impacto R$ 0,00)">⇄ Consolidar Transferências</button>
+          <button type="button" class="btn btn-green btn-sm" id="btnOfReconcileAll">Conciliar Saldo Consolidado</button>
+        </div>
+      </div>
+      <div id="ofAccountsList" class="of-accounts-grid"></div>
+    </div>
+
+    <!-- CARTÕES DE CRÉDITO (OPEN FINANCE) -->
+    <div class="card" id="ofCreditCardsCard" style="margin-top:14px">
+      <div class="of-section-head">
+        <div>
+          <h2 style="margin-bottom:2px"><span>💳 Cartões de Crédito</span></h2>
+          <span class="hint-txt" id="ofCreditCardsCount">0 cartões registrados</span>
+        </div>
+        <span class="of-badge of-badge-cc">Não altera saldo em conta</span>
+      </div>
+      <div id="ofCreditCardsList" class="of-accounts-grid"></div>
+    </div>
+
+    <!-- INVESTIMENTOS (OPEN FINANCE) -->
+    <div class="card" id="ofInvestmentsCard" style="margin-top:14px">
+      <div class="of-section-head">
+        <div>
+          <h2 style="margin-bottom:2px"><span>Investimentos</span></h2>
+          <span class="hint-txt" id="ofInvestmentsCount">0 ativos registrados</span>
+        </div>
+        <button type="button" class="btn btn-brand btn-sm" id="btnOfSyncAllInv">Sincronizar Todos em Caixinhas</button>
+      </div>
+      <div id="ofInvestmentsList" class="of-accounts-grid"></div>
+    </div>
+
+    <!-- EMPRÉSTIMOS (OPEN FINANCE) -->
+    <div class="card" id="ofLoansCard" style="margin-top:14px">
+      <div class="of-section-head">
+        <div>
+          <h2 style="margin-bottom:2px"><span>Empréstimos &amp; Financiamentos</span></h2>
+          <span class="hint-txt" id="ofLoansCount">0 contratos ativos</span>
+        </div>
+      </div>
+      <div id="ofLoansList" class="of-accounts-grid"></div>
+    </div>
+  </section>
 </div>
 
 <!-- MODAL: NOVO LANÇAMENTO & SIMULADOR DE IMPACTO -->
@@ -166,35 +296,76 @@
   <div class="modal">
     <div class="modal-head">
       <h3 id="modalLaunchTitle">Novo Lançamento &amp; Simulador</h3>
-      <button class="close-x" data-close="modalLaunch">&times;</button>
+      <button type="button" class="close-x" data-close="modalLaunch" aria-label="Fechar">&times;</button>
     </div>
 
     <div class="pilar-grid" id="pilarSelector">
       <button type="button" class="pilar-btn" data-p="entrada" data-active="false">+ Entrada</button>
       <button type="button" class="pilar-btn" data-p="saida" data-active="true">- Saída</button>
+      <button type="button" class="pilar-btn" data-p="cartao" data-active="false">💳 Cartão</button>
       <button type="button" class="pilar-btn" data-p="economia" data-active="false">Economia</button>
       <button type="button" class="pilar-btn" data-p="diario" data-active="false">Diário</button>
+      <button type="button" class="pilar-btn" data-p="transfer" data-active="false">⇄ Transferência</button>
+    </div>
+
+    <div class="row-2 row-transfer" id="rowTransferAccounts" style="display:none">
+      <div class="fg">
+        <label for="fTransferFrom">De (conta origem)</label>
+        <select id="fTransferFrom">
+          <option value="Nubank">Nubank</option>
+          <option value="Itaú">Itaú</option>
+          <option value="Mercado Pago">Mercado Pago</option>
+          <option value="Porto Bank">Porto Bank</option>
+        </select>
+      </div>
+      <div class="fg">
+        <label for="fTransferTo">Para (conta destino)</label>
+        <select id="fTransferTo">
+          <option value="Nubank">Nubank</option>
+          <option value="Itaú" selected>Itaú</option>
+          <option value="Mercado Pago">Mercado Pago</option>
+          <option value="Porto Bank">Porto Bank</option>
+        </select>
+      </div>
     </div>
 
     <div class="fg">
-      <label>Descrição</label>
-      <input type="text" id="fDesc" placeholder="Ex: Salário, Aluguel, Notebook, Reserva...">
+      <label for="fDesc">Descrição</label>
+      <input type="text" id="fDesc" placeholder="Ex: Salário, Aluguel, Supermercado, Notebook...">
+    </div>
+
+    <div class="row-2 no-card" id="rowCatCard">
+      <div class="fg" id="fgCategoria">
+        <label for="fCategoria">Categoria (opcional)</label>
+        <input type="text" id="fCategoria" list="finCatList" placeholder="Ex: Alimentação, Supermercado, Moradia..." autocomplete="off">
+        <datalist id="finCatList"></datalist>
+      </div>
+      <div class="fg" id="fgCardName" style="display:none">
+        <label for="fCardName">Cartão (opcional)</label>
+        <select id="fCardName">
+          <option value="">Selecione o banco...</option>
+          <option value="Nubank">Nubank</option>
+          <option value="Mercado Pago">Mercado Pago</option>
+          <option value="Itaú">Itaú</option>
+          <option value="Porto Bank">Porto Bank</option>
+        </select>
+      </div>
     </div>
 
     <div class="row-2">
       <div class="fg">
-        <label>Valor (R$)</label>
+        <label for="fVal">Valor (R$)</label>
         <input type="text" id="fVal" inputmode="numeric" placeholder="R$ 0,00">
       </div>
       <div class="fg">
-        <label>Data Inicial</label>
+        <label for="fDate">Data Inicial</label>
         <input type="date" id="fDate">
       </div>
     </div>
 
     <div class="row-2" id="rowRecurrence">
       <div class="fg">
-        <label>Frequência</label>
+        <label for="fFreq">Frequência</label>
         <select id="fFreq">
           <option value="once">Único (somente neste dia)</option>
           <option value="monthly">Mensal Fixo (todo mês)</option>
@@ -202,13 +373,13 @@
         </select>
       </div>
       <div class="fg" id="fgInstallments" style="display:none">
-        <label>Nº de Parcelas</label>
+        <label for="fInstallments">Nº de Parcelas</label>
         <input type="number" id="fInstallments" min="2" max="60" value="6">
       </div>
     </div>
 
     <div class="fg" id="fgCaixinhaLink" style="display:none">
-      <label>Vincular à Caixinha (opcional)</label>
+      <label for="fCaixinhaId">Vincular à Caixinha (opcional)</label>
       <select id="fCaixinhaId"></select>
     </div>
 
@@ -242,7 +413,7 @@
   <div class="modal">
     <div class="modal-head">
       <h3 id="modalDayTitle">Dia</h3>
-      <button class="close-x" data-close="modalDay">&times;</button>
+      <button type="button" class="close-x" data-close="modalDay" aria-label="Fechar">&times;</button>
     </div>
     <div id="modalDayBody"></div>
   </div>
@@ -253,9 +424,20 @@
   <div class="modal">
     <div class="modal-head">
       <h3 id="modalCxTitle">Caixinha</h3>
-      <button class="close-x" data-close="modalCaixinha">&times;</button>
+      <button type="button" class="close-x" data-close="modalCaixinha" aria-label="Fechar">&times;</button>
     </div>
     <div id="modalCxBody"></div>
+  </div>
+</div>
+
+<!-- MODAL: OPEN FINANCE (PRÉVIA, CONFIGURAÇÃO E CONCILIAÇÃO) -->
+<div class="modal-backdrop" id="modalOpenFinance" role="dialog" aria-modal="true" aria-labelledby="modalOfTitle">
+  <div class="modal of-modal">
+    <div class="modal-head">
+      <h3 id="modalOfTitle">Open Finance</h3>
+      <button type="button" class="close-x" data-close="modalOpenFinance" aria-label="Fechar">&times;</button>
+    </div>
+    <div id="modalOfBody"></div>
   </div>
 </div>
 
@@ -300,5 +482,6 @@
 </div>
 
 <script src="script.js"></script>
+<script src="open-finance.js"></script>
 </body>
 </html>
