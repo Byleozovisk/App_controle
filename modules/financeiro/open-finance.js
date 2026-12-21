@@ -120,6 +120,53 @@
     return { ok: true, date: parsed };
   }
 
+  function extractLocalIsoDate(raw) {
+    if (raw === undefined || raw === null) return '';
+    const s = String(raw).trim();
+    if (!s) return '';
+    const pureMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (pureMatch) {
+      return validateIsoDate(pureMatch[1], pureMatch[2], pureMatch[3]) || '';
+    }
+    const isoDtMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/);
+    if (!isoDtMatch) return '';
+    if (!validateIsoDate(isoDtMatch[1], isoDtMatch[2], isoDtMatch[3])) return '';
+    const dt = new Date(s);
+    if (isNaN(dt.getTime())) return '';
+    return validateIsoDate(
+      String(dt.getFullYear()),
+      String(dt.getMonth() + 1),
+      String(dt.getDate())
+    ) || '';
+  }
+
+  function computeIncrementalFromDate(lastSyncAt, fallbackFromDate, overlapDays) {
+    const minFrom = clampFromDate(fallbackFromDate);
+    const lastSyncDate = extractLocalIsoDate(lastSyncAt);
+    if (!lastSyncDate) {
+      return {
+        mode: 'full',
+        fromDate: minFrom,
+        lastSyncDate: ''
+      };
+    }
+    const parsedOverlap = (overlapDays === undefined || overlapDays === null || overlapDays === '')
+      ? 3
+      : Number(overlapDays);
+    const safeOverlap = (isFinite(parsedOverlap) && parsedOverlap >= 0) ? Math.trunc(parsedOverlap) : 3;
+    const todayStr = getTodayStr();
+    const candidate = addDaysIso(lastSyncDate, -safeOverlap);
+    const effective = candidate < minFrom
+      ? minFrom
+      : (candidate > todayStr ? todayStr : candidate);
+    return {
+      mode: 'incremental',
+      fromDate: effective,
+      lastSyncDate: lastSyncDate,
+      overlapDays: safeOverlap
+    };
+  }
+
   function isValidItemId(id) {
     return /^[a-zA-Z0-9_-]{8,64}$/.test(String(id || '').trim());
   }
@@ -183,6 +230,18 @@
       hour: '2-digit',
       minute: '2-digit'
     });
+  }
+
+  function formatFullDateTimeBR(iso) {
+    if (!iso) return 'Nunca';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return 'Nunca';
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yyyy = d.getFullYear();
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mi = String(d.getMinutes()).padStart(2, '0');
+    return dd + '/' + mm + '/' + yyyy + ' ' + hh + ':' + mi;
   }
 
   function decodeHtmlEntities(str) {
@@ -449,7 +508,10 @@
             loans: activeLoans,
             importedIds: (p.importedIds && typeof p.importedIds === 'object') ? p.importedIds : {},
             importCreditCards: typeof p.importCreditCards === 'boolean' ? p.importCreditCards : true,
-            lastSyncAt: typeof p.lastSyncAt === 'string' ? p.lastSyncAt : ''
+            lastSyncAt: typeof p.lastSyncAt === 'string' ? p.lastSyncAt : '',
+            lastBalanceImportAt: typeof p.lastBalanceImportAt === 'string' ? p.lastBalanceImportAt : '',
+            lastSyncMode: (p.lastSyncMode === 'incremental' || p.lastSyncMode === 'full') ? p.lastSyncMode : '',
+            lastSyncFromDate: typeof p.lastSyncFromDate === 'string' ? p.lastSyncFromDate : ''
           };
           if (activeLoans.length !== rawLoans.length || p.version !== 3 || !p.cardAliases || aliasesMigrated || cardsMigrated) {
             try { localStorage.setItem(OF_DATA_KEY, JSON.stringify(nextState)); } catch (e2) {}
@@ -467,7 +529,10 @@
       loans: [],
       importedIds: {},
       importCreditCards: true,
-      lastSyncAt: ''
+      lastSyncAt: '',
+      lastBalanceImportAt: '',
+      lastSyncMode: '',
+      lastSyncFromDate: ''
     };
   }
 
@@ -501,6 +566,7 @@
             clientId: String(p.clientId || '').trim(),
             clientSecret: String(p.clientSecret || '').trim(),
             fromDate: clampFromDate(p.fromDate),
+            autoApplyIncremental: typeof p.autoApplyIncremental === 'boolean' ? p.autoApplyIncremental : true,
             itemIds: Array.isArray(p.itemIds)
               ? p.itemIds.map(function (x) { return String(x || '').trim(); }).filter(Boolean)
               : []
@@ -508,7 +574,7 @@
         }
       }
     } catch (e) {}
-    return { provider: 'pluggy', proxyUrl: '', proxyToken: '', clientId: '', clientSecret: '', fromDate: defFrom, itemIds: [] };
+    return { provider: 'pluggy', proxyUrl: '', proxyToken: '', clientId: '', clientSecret: '', fromDate: defFrom, autoApplyIncremental: true, itemIds: [] };
   }
 
   function saveOfConfig(cfg) {
@@ -519,6 +585,7 @@
       clientId: String((cfg && cfg.clientId) || '').trim(),
       clientSecret: String((cfg && cfg.clientSecret) || '').trim(),
       fromDate: clampFromDate(cfg && cfg.fromDate),
+      autoApplyIncremental: (cfg && typeof cfg.autoApplyIncremental === 'boolean') ? cfg.autoApplyIncremental : true,
       itemIds: Array.isArray(cfg && cfg.itemIds)
         ? cfg.itemIds.map(function (x) { return String(x || '').trim(); }).filter(Boolean)
         : []
@@ -3272,8 +3339,37 @@
     el.textContent = message;
   }
 
-  async function syncPluggy() {
+  function updatePluggyControls(cfgOpt) {
+    const cfg = cfgOpt || loadOfConfig();
+    const syncBtn = document.getElementById('btnOfSyncPluggy');
+    const fullBtn = document.getElementById('btnOfSyncFull');
+    const incInfo = computeIncrementalFromDate(ofState.lastSyncAt, cfg.fromDate, 3);
+    const hasLastSync = incInfo.mode === 'incremental';
+
+    if (syncBtn) {
+      if (hasLastSync) {
+        syncBtn.textContent = '↻ Atualizar Novos';
+        syncBtn.title = 'Puxa apenas novos lançamentos desde a última atualização (' +
+          formatDateBR(incInfo.lastSyncDate) + ') com margem de segurança de 3 dias (a partir de ' +
+          formatDateBR(incInfo.fromDate) + ').';
+      } else {
+        syncBtn.textContent = 'Sincronizar Agora';
+        syncBtn.title = 'Busca contas, cartões, investimentos e empréstimos no Meu Pluggy a partir de ' +
+          formatDateBR(cfg.fromDate || getDefaultFromDate()) + '.';
+      }
+      syncBtn.disabled = pluggyBusy;
+    }
+
+    if (fullBtn) {
+      fullBtn.hidden = !hasLastSync;
+      fullBtn.disabled = pluggyBusy;
+    }
+  }
+
+  async function syncPluggy(options) {
     if (pluggyBusy) return;
+    const opts = (options && typeof options === 'object' && !('target' in options && 'type' in options)) ? options : {};
+    const requestedMode = (opts.mode === 'incremental' || opts.mode === 'full' || opts.mode === 'auto') ? opts.mode : 'auto';
     const cfg = loadOfConfig();
     if (!cfg.itemIds.length) {
       openPluggyConfigModal('Informe pelo menos 1 Item ID do Meu Pluggy para sincronizar.');
@@ -3308,16 +3404,30 @@
     }
 
     const todayStr = getTodayStr();
-    const fromDate = clampFromDate(cfg.fromDate);
     const toDate = addDaysIso(todayStr, 90);
+    let effectiveMode = 'full';
+    let fromDate = clampFromDate(cfg.fromDate);
+    let prevLastSyncDate = '';
+
+    if (requestedMode !== 'full') {
+      const incWindow = computeIncrementalFromDate(ofState.lastSyncAt, cfg.fromDate, 3);
+      effectiveMode = incWindow.mode;
+      fromDate = incWindow.fromDate;
+      prevLastSyncDate = incWindow.lastSyncDate;
+    }
+
+    const shouldDirectApply = effectiveMode === 'incremental'
+      ? (typeof opts.directApply === 'boolean' ? opts.directApply : (cfg.autoApplyIncremental !== false))
+      : false;
 
     pluggyBusy = true;
-    const syncBtn = document.getElementById('btnOfSyncPluggy');
-    if (syncBtn) syncBtn.disabled = true;
+    updatePluggyControls(cfg);
     setPluggyStatus(
       'busy',
-      'Autenticando no Meu Pluggy e buscando contas correntes, cartões de crédito, investimentos e empréstimos (a partir de ' +
-        formatDateBR(fromDate) + ' até próximos lançamentos)...'
+      effectiveMode === 'incremental'
+        ? ('Atualizando novos dados do Meu Pluggy (a partir de ' + formatDateBR(fromDate) + ' até próximos lançamentos)...')
+        : ('Autenticando no Meu Pluggy e buscando contas correntes, cartões de crédito, investimentos e empréstimos (a partir de ' +
+            formatDateBR(fromDate) + ' até próximos lançamentos)...')
     );
 
     try {
@@ -3357,6 +3467,8 @@
       let totalRealBalance = 0;
       let hasRealBalance = false;
       const allowCreditCards = ofState.importCreditCards !== false;
+      const failedItems = [];
+      let firstItemError = null;
 
       async function fetchPluggyAccountTransactions(accountId, accountLabel) {
         const txList = [];
@@ -3414,267 +3526,308 @@
 
       for (let i = 0; i < cfg.itemIds.length; i++) {
         const itemId = cfg.itemIds[i];
+        let itemLabel = 'Item ' + itemId.slice(0, 8);
+        let itemFailed = false;
+        let itemFailReason = '';
 
-        // 1. Buscar metadados do Item (fail-safe) para obter connectorName
-        let connectorName = '';
         try {
-          const itemRes = await fetch(baseUrl + '/items/' + encodeURIComponent(itemId), {
+          // 1. Buscar metadados do Item (fail-safe) para obter connectorName
+          let connectorName = '';
+          try {
+            const itemRes = await fetch(baseUrl + '/items/' + encodeURIComponent(itemId), {
+              method: 'GET',
+              headers: buildPluggyHeaders({ 'X-API-KEY': apiKey })
+            });
+            if (itemRes.ok) {
+              const itemJson = await itemRes.json();
+              if (itemJson && itemJson.connector && itemJson.connector.name) {
+                connectorName = decodeHtmlEntities(itemJson.connector.name).slice(0, 42);
+                if (connectorName && !isGenericConnectorName(connectorName)) {
+                  itemLabel = connectorName;
+                }
+              }
+            }
+          } catch (e) {}
+
+          // 2. Buscar contas: separar Conta Corrente/Poupança (saldo real) vs Cartão de Crédito (pilar cartao, sem alterar saldo)
+          const accRes = await fetch(baseUrl + '/accounts?itemId=' + encodeURIComponent(itemId), {
             method: 'GET',
             headers: buildPluggyHeaders({ 'X-API-KEY': apiKey })
           });
-          if (itemRes.ok) {
-            const itemJson = await itemRes.json();
-            if (itemJson && itemJson.connector && itemJson.connector.name) {
-              connectorName = decodeHtmlEntities(itemJson.connector.name).slice(0, 42);
-            }
+          if (!accRes.ok) {
+            throw new Error('Erro ao buscar contas do Item ' + itemId.slice(0, 8) + ' (HTTP ' + accRes.status + ').');
           }
-        } catch (e) {}
+          const accJson = await accRes.json();
+          const accountsList = Array.isArray(accJson && accJson.results) ? accJson.results : [];
 
-        // 2. Buscar contas: separar Conta Corrente/Poupança (saldo real) vs Cartão de Crédito (pilar cartao, sem alterar saldo)
-        const accRes = await fetch(baseUrl + '/accounts?itemId=' + encodeURIComponent(itemId), {
-          method: 'GET',
-          headers: buildPluggyHeaders({ 'X-API-KEY': apiKey })
-        });
-        if (!accRes.ok) {
-          throw new Error('Erro ao buscar contas do Item ' + itemId.slice(0, 8) + ' (HTTP ' + accRes.status + ').');
-        }
-        const accJson = await accRes.json();
-        const accountsList = Array.isArray(accJson && accJson.results) ? accJson.results : [];
+          // Pré-passo: inferir instituição pelas contas irmãs do mesmo itemId (priorizando contas BANK)
+          const itemInst = deriveItemInstitution(accountsList, connectorName);
+          const itemEffectiveBank = itemInst.bank;
+          const itemEffectiveBrand = itemInst.brand;
+          if (itemEffectiveBank) itemLabel = itemEffectiveBank;
 
-        // Pré-passo: inferir instituição pelas contas irmãs do mesmo itemId (priorizando contas BANK)
-        const itemInst = deriveItemInstitution(accountsList, connectorName);
-        const itemEffectiveBank = itemInst.bank;
-        const itemEffectiveBrand = itemInst.brand;
+          for (let a = 0; a < accountsList.length; a++) {
+            const acc = accountsList[a];
+            if (!acc || !acc.id) continue;
 
-        for (let a = 0; a < accountsList.length; a++) {
-          const acc = accountsList[a];
-          if (!acc || !acc.id) continue;
+            if (isCreditAccount(acc)) {
+              const accOwnBrand = resolveAccountOwnBrand(acc);
+              const resolvedCardBrand = accOwnBrand !== 'default' ? accOwnBrand : itemEffectiveBrand;
+              // Proteção estrita: Cartão Porto permanece manual e NUNCA é importado/alterado
+              if (resolvedCardBrand === 'porto') {
+                continue;
+              }
+              if (!allowCreditCards) {
+                ignoredCreditCount++;
+                continue;
+              }
+              const effectiveIssuer = (resolvedCardBrand !== 'default' && CARD_BRAND_MAP[resolvedCardBrand])
+                ? CARD_BRAND_MAP[resolvedCardBrand].bank
+                : (itemEffectiveBank || connectorName);
+              const ccPreviewNorm = normalizePluggyCreditCard(acc, effectiveIssuer, 'pluggy', 0);
+              if (ccPreviewNorm && resolveCardBrand(ccPreviewNorm.cardName + ' ' + ccPreviewNorm.bank + ' ' + ccPreviewNorm.brand) === 'porto') {
+                continue;
+              }
+              const cardName = ccPreviewNorm ? ccPreviewNorm.cardName : buildFriendlyCardName(acc, effectiveIssuer);
+              const cardBank = ccPreviewNorm ? ccPreviewNorm.bank : resolveEffectiveBankName(acc, effectiveIssuer, cardName);
+              let cardTxList = [];
+              try {
+                cardTxList = await fetchPluggyAccountTransactions(acc.id, cardName);
+              } catch (cardErr) {
+                if (cardErr && /Worker/i.test(String(cardErr.message || ''))) throw cardErr;
+                itemFailed = true;
+                itemFailReason = String((cardErr && cardErr.message) || cardErr || 'erro ao ler cartão');
+                if (!firstItemError) firstItemError = cardErr;
+                cardTxList = [];
+              }
 
-          if (isCreditAccount(acc)) {
-            const accOwnBrand = resolveAccountOwnBrand(acc);
-            const resolvedCardBrand = accOwnBrand !== 'default' ? accOwnBrand : itemEffectiveBrand;
-            // Proteção estrita: Cartão Porto permanece manual e NUNCA é importado/alterado
-            if (resolvedCardBrand === 'porto') {
+              let validCardTxCount = 0;
+              const thisCardTxs = [];
+              cardTxList.forEach(function (tx) {
+                if (!tx) return;
+                const dateIso = parseFlexibleDate(tx.date);
+                if (!dateIso) return;
+                const statusUp = String(tx.status || '').trim().toUpperCase();
+                if (isRejectedCardTxStatus(statusUp)) return;
+                const isPending = statusUp === 'PENDING';
+
+                const amt = parseFlexibleNumber(
+                  tx.amountInAccountCurrency != null ? tx.amountInAccountCurrency
+                    : (tx.brazilianAmount != null ? tx.brazilianAmount : tx.amount)
+                );
+                if (amt === null || Math.abs(amt) < 0.005) return;
+
+                const tType = String(tx.type || '').trim().toUpperCase();
+                const descClean = decodeHtmlEntities(tx.description || tx.descriptionRaw || 'Compra Cartão').slice(0, 140);
+
+                // Convenção Pluggy em conta CREDIT: DEBIT / amount > 0 = compra; CREDIT / amount < 0 = pagamento/estorno (ignorar)
+                const isCreditEntry = tType === 'CREDIT' || (tType !== 'DEBIT' && amt < 0);
+                if (isCreditEntry) {
+                  if (isCardPaymentDesc(descClean)) ignoredCardPaymentCount++;
+                  else ignoredCardRefundCount++;
+                  return;
+                }
+
+                const inst = extractInstallmentInfo(tx);
+                const rawCat = decodeHtmlEntities(tx.category || '').slice(0, 48);
+                validCardTxCount++;
+                thisCardTxs.push({
+                  date: dateIso,
+                  amount: round2(Math.abs(amt)),
+                  desc: descClean,
+                  externalId: String(tx.id || '').trim(),
+                  rawCategory: rawCat,
+                  categoria: classifyCardTxCategory(descClean, rawCat),
+                  cardName: cardName,
+                  bank: cardBank,
+                  parcelaAtual: inst.parcelaAtual,
+                  parcelaTotal: inst.parcelaTotal,
+                  isPending: isPending
+                });
+              });
+
+              // Ignorar contas CREDIT inativas/zeradas (0 compras e fatura R$ 0,00), exceto cartão já rastreado no modo incremental (permite zerar fatura paga)
+              const cardAlreadyTracked = Boolean(ccPreviewNorm && (ofState.creditCards || []).some(function (existing) {
+                if (!existing) return false;
+                if (existing.id === ccPreviewNorm.id) return true;
+                return ccPreviewNorm.brand && ccPreviewNorm.brand !== 'default' && existing.brand === ccPreviewNorm.brand;
+              }));
+              if (validCardTxCount === 0 && (!ccPreviewNorm || ccPreviewNorm.currentBill <= 0.005) && !(effectiveMode === 'incremental' && cardAlreadyTracked)) {
+                continue;
+              }
+
+              thisCardTxs.forEach(function (ctx) { collectedCardTxs.push(ctx); });
+              if (ccPreviewNorm) {
+                ccPreviewNorm.txCount = validCardTxCount;
+                collectedCreditCards.push(ccPreviewNorm);
+              }
               continue;
             }
-            if (!allowCreditCards) {
+
+            if (!isAllowedBankAccount(acc)) {
               ignoredCreditCount++;
               continue;
             }
-            const effectiveIssuer = (resolvedCardBrand !== 'default' && CARD_BRAND_MAP[resolvedCardBrand])
-              ? CARD_BRAND_MAP[resolvedCardBrand].bank
-              : (itemEffectiveBank || connectorName);
-            const ccPreviewNorm = normalizePluggyCreditCard(acc, effectiveIssuer, 'pluggy', 0);
-            if (ccPreviewNorm && resolveCardBrand(ccPreviewNorm.cardName + ' ' + ccPreviewNorm.bank + ' ' + ccPreviewNorm.brand) === 'porto') {
-              continue;
-            }
-            const cardName = ccPreviewNorm ? ccPreviewNorm.cardName : buildFriendlyCardName(acc, effectiveIssuer);
-            const cardBank = ccPreviewNorm ? ccPreviewNorm.bank : resolveEffectiveBankName(acc, effectiveIssuer, cardName);
-            let cardTxList = [];
-            try {
-              cardTxList = await fetchPluggyAccountTransactions(acc.id, cardName);
-            } catch (cardErr) {
-              if (cardErr && /Worker/i.test(String(cardErr.message || ''))) throw cardErr;
-              cardTxList = [];
-            }
 
-            let validCardTxCount = 0;
-            const thisCardTxs = [];
-            cardTxList.forEach(function (tx) {
+            const bankName = resolveEffectiveBankName(acc, itemEffectiveBank || connectorName, 'Conta Pluggy');
+            const bankBrand = resolveCardBrand(bankName + ' ' + itemEffectiveBank);
+            const bal = parseFlexibleNumber(acc.balance);
+
+            // 3. Buscar transações de conta BANK via /v2/transactions (paginação por cursor)
+            const txList = await fetchPluggyAccountTransactions(acc.id, bankName);
+
+            let validTxCount = 0;
+            const thisAccTxs = [];
+            txList.forEach(function (tx) {
               if (!tx) return;
               const dateIso = parseFlexibleDate(tx.date);
               if (!dateIso) return;
               const statusUp = String(tx.status || '').trim().toUpperCase();
-              if (isRejectedCardTxStatus(statusUp)) return;
-              const isPending = statusUp === 'PENDING';
+              const isFuturePending = statusUp === 'PENDING' && dateIso > todayStr;
+              if (!isFuturePending && isIgnoredTxStatus(tx.status)) return;
 
-              const amt = parseFlexibleNumber(
+              let amt = parseFlexibleNumber(
                 tx.amountInAccountCurrency != null ? tx.amountInAccountCurrency
                   : (tx.brazilianAmount != null ? tx.brazilianAmount : tx.amount)
               );
               if (amt === null || Math.abs(amt) < 0.005) return;
 
-              const tType = String(tx.type || '').trim().toUpperCase();
-              const descClean = decodeHtmlEntities(tx.description || tx.descriptionRaw || 'Compra Cartão').slice(0, 140);
+              const tType = String(tx.type || '').toUpperCase();
+              if (tType === 'DEBIT') amt = -Math.abs(amt);
+              else if (tType === 'CREDIT') amt = Math.abs(amt);
 
-              // Convenção Pluggy em conta CREDIT: DEBIT / amount > 0 = compra; CREDIT / amount < 0 = pagamento/estorno (ignorar)
-              const isCreditEntry = tType === 'CREDIT' || (tType !== 'DEBIT' && amt < 0);
-              if (isCreditEntry) {
-                if (isCardPaymentDesc(descClean)) ignoredCardPaymentCount++;
-                else ignoredCardRefundCount++;
-                return;
-              }
-
-              const inst = extractInstallmentInfo(tx);
-              const rawCat = decodeHtmlEntities(tx.category || '').slice(0, 48);
-              validCardTxCount++;
-              thisCardTxs.push({
+              validTxCount++;
+              thisAccTxs.push({
                 date: dateIso,
-                amount: round2(Math.abs(amt)),
-                desc: descClean,
+                amount: amt,
+                desc: decodeHtmlEntities(tx.description || tx.descriptionRaw || 'Transação Pluggy').slice(0, 140),
                 externalId: String(tx.id || '').trim(),
-                rawCategory: rawCat,
-                categoria: classifyCardTxCategory(descClean, rawCat),
-                cardName: cardName,
-                bank: cardBank,
-                parcelaAtual: inst.parcelaAtual,
-                parcelaTotal: inst.parcelaTotal,
-                isPending: isPending
+                rawCategory: decodeHtmlEntities(tx.category || '').slice(0, 32),
+                bank: bankName,
+                isFuturePending: isFuturePending
               });
             });
 
-            // Ignorar contas CREDIT inativas/zeradas (0 compras e fatura R$ 0,00)
-            if (validCardTxCount === 0 && (!ccPreviewNorm || ccPreviewNorm.currentBill <= 0.005)) {
+            // Ignorar conta BANK vazia do Porto Bank (0 transações e saldo 0/null)
+            if (bankBrand === 'porto' && validTxCount === 0 && (bal === null || Math.abs(bal) <= 0.005)) {
               continue;
             }
 
-            thisCardTxs.forEach(function (ctx) { collectedCardTxs.push(ctx); });
-            if (ccPreviewNorm) {
-              ccPreviewNorm.txCount = validCardTxCount;
-              collectedCreditCards.push(ccPreviewNorm);
+            thisAccTxs.forEach(function (atx) { collectedTxs.push(atx); });
+
+            if (bal !== null) {
+              totalRealBalance = round2(totalRealBalance + bal);
+              hasRealBalance = true;
             }
-            continue;
-          }
 
-          if (!isAllowedBankAccount(acc)) {
-            ignoredCreditCount++;
-            continue;
-          }
+            const subUp = String(acc.subtype || '').toUpperCase();
+            const friendlySub = subUp === 'SAVINGS_ACCOUNT' ? 'Poupança' : 'Conta Corrente';
 
-          const bankName = resolveEffectiveBankName(acc, itemEffectiveBank || connectorName, 'Conta Pluggy');
-          const bankBrand = resolveCardBrand(bankName + ' ' + itemEffectiveBank);
-          const bal = parseFlexibleNumber(acc.balance);
-
-          // 3. Buscar transações de conta BANK via /v2/transactions (paginação por cursor)
-          const txList = await fetchPluggyAccountTransactions(acc.id, bankName);
-
-          let validTxCount = 0;
-          const thisAccTxs = [];
-          txList.forEach(function (tx) {
-            if (!tx) return;
-            const dateIso = parseFlexibleDate(tx.date);
-            if (!dateIso) return;
-            const statusUp = String(tx.status || '').trim().toUpperCase();
-            const isFuturePending = statusUp === 'PENDING' && dateIso > todayStr;
-            if (!isFuturePending && isIgnoredTxStatus(tx.status)) return;
-
-            let amt = parseFlexibleNumber(
-              tx.amountInAccountCurrency != null ? tx.amountInAccountCurrency
-                : (tx.brazilianAmount != null ? tx.brazilianAmount : tx.amount)
-            );
-            if (amt === null || Math.abs(amt) < 0.005) return;
-
-            const tType = String(tx.type || '').toUpperCase();
-            if (tType === 'DEBIT') amt = -Math.abs(amt);
-            else if (tType === 'CREDIT') amt = Math.abs(amt);
-
-            validTxCount++;
-            thisAccTxs.push({
-              date: dateIso,
-              amount: amt,
-              desc: decodeHtmlEntities(tx.description || tx.descriptionRaw || 'Transação Pluggy').slice(0, 140),
-              externalId: String(tx.id || '').trim(),
-              rawCategory: decodeHtmlEntities(tx.category || '').slice(0, 32),
+            collectedAccounts.push({
+              id: 'acc_pluggy_' + hashStr(String(acc.id)).slice(0, 16),
+              source: 'pluggy',
               bank: bankName,
-              isFuturePending: isFuturePending
+              name: decodeHtmlEntities(acc.name || friendlySub).slice(0, 32),
+              acctMask: maskAccountNumber(acc.number),
+              type: 'CHECKING',
+              balance: bal,
+              balanceDate: todayStr,
+              txCount: validTxCount,
+              updatedAt: new Date().toISOString()
             });
-          });
-
-          // Ignorar conta BANK vazia do Porto Bank (0 transações e saldo 0/null)
-          if (bankBrand === 'porto' && validTxCount === 0 && (bal === null || Math.abs(bal) <= 0.005)) {
-            continue;
           }
 
-          thisAccTxs.forEach(function (atx) { collectedTxs.push(atx); });
+          // 4. Buscar Investimentos (resiliente: nunca quebra contas correntes)
+          try {
+            let invPage = 1;
+            let invTotalPages = 1;
+            while (invPage <= invTotalPages && invPage <= 5) {
+              const invUrl = baseUrl + '/investments?itemId=' + encodeURIComponent(itemId) + '&pageSize=500&page=' + invPage;
+              const invRes = await fetch(invUrl, {
+                method: 'GET',
+                headers: buildPluggyHeaders({ 'X-API-KEY': apiKey })
+              });
+              if (!invRes.ok) {
+                if (invRes.status === 403) {
+                  try {
+                    const errBody = await invRes.text();
+                    if (/Rota\s+n[aã]o\s+permitida/i.test(errBody)) workerNeedsUpdate = true;
+                  } catch (e2) {}
+                }
+                break;
+              }
+              const invJson = await invRes.json();
+              const invResults = Array.isArray(invJson && invJson.results) ? invJson.results : [];
+              const fallbackInvInst = itemEffectiveBank || (!isGenericConnectorName(connectorName) ? connectorName : '');
+              invResults.forEach(function (inv) {
+                const norm = normalizePluggyInvestment(inv, fallbackInvInst || 'Meu Pluggy', 'pluggy');
+                if (norm) collectedInvestments.push(norm);
+              });
+              invTotalPages = Math.max(1, Number(invJson && invJson.totalPages) || 1);
+              invPage++;
+            }
+          } catch (e) {}
 
-          if (bal !== null) {
-            totalRealBalance = round2(totalRealBalance + bal);
-            hasRealBalance = true;
+          // 5. Buscar Empréstimos (resiliente: nunca quebra contas correntes)
+          try {
+            let loanPage = 1;
+            let loanTotalPages = 1;
+            while (loanPage <= loanTotalPages && loanPage <= 5) {
+              const loanUrl = baseUrl + '/loans?itemId=' + encodeURIComponent(itemId) + '&pageSize=500&page=' + loanPage;
+              const loanRes = await fetch(loanUrl, {
+                method: 'GET',
+                headers: buildPluggyHeaders({ 'X-API-KEY': apiKey })
+              });
+              if (!loanRes.ok) {
+                if (loanRes.status === 403) {
+                  try {
+                    const errBody = await loanRes.text();
+                    if (/Rota\s+n[aã]o\s+permitida/i.test(errBody)) workerNeedsUpdate = true;
+                  } catch (e2) {}
+                }
+                break;
+              }
+              const loanJson = await loanRes.json();
+              const loanResults = Array.isArray(loanJson && loanJson.results) ? loanJson.results : [];
+              const fallbackLoanInst = itemEffectiveBank || (!isGenericConnectorName(connectorName) ? connectorName : '');
+              loanResults.forEach(function (ln) {
+                const norm = normalizePluggyLoan(ln, fallbackLoanInst || 'Meu Pluggy', 'pluggy');
+                if (norm) collectedLoans.push(norm);
+              });
+              loanTotalPages = Math.max(1, Number(loanJson && loanJson.totalPages) || 1);
+              loanPage++;
+            }
+          } catch (e) {}
+        } catch (itemErr) {
+          if (itemErr && /Cloudflare Worker/i.test(String(itemErr.message || ''))) {
+            throw itemErr;
           }
-
-          const subUp = String(acc.subtype || '').toUpperCase();
-          const friendlySub = subUp === 'SAVINGS_ACCOUNT' ? 'Poupança' : 'Conta Corrente';
-
-          collectedAccounts.push({
-            id: 'acc_pluggy_' + hashStr(String(acc.id)).slice(0, 16),
-            source: 'pluggy',
-            bank: bankName,
-            name: decodeHtmlEntities(acc.name || friendlySub).slice(0, 32),
-            acctMask: maskAccountNumber(acc.number),
-            type: 'CHECKING',
-            balance: bal,
-            balanceDate: todayStr,
-            txCount: validTxCount,
-            updatedAt: new Date().toISOString()
-          });
+          itemFailed = true;
+          itemFailReason = String((itemErr && itemErr.message) || itemErr || 'erro de rede');
+          if (!firstItemError) firstItemError = itemErr;
         }
 
-        // 4. Buscar Investimentos (resiliente: nunca quebra contas correntes)
-        try {
-          let invPage = 1;
-          let invTotalPages = 1;
-          while (invPage <= invTotalPages && invPage <= 5) {
-            const invUrl = baseUrl + '/investments?itemId=' + encodeURIComponent(itemId) + '&pageSize=500&page=' + invPage;
-            const invRes = await fetch(invUrl, {
-              method: 'GET',
-              headers: buildPluggyHeaders({ 'X-API-KEY': apiKey })
-            });
-            if (!invRes.ok) {
-              if (invRes.status === 403) {
-                try {
-                  const errBody = await invRes.text();
-                  if (/Rota\s+n[aã]o\s+permitida/i.test(errBody)) workerNeedsUpdate = true;
-                } catch (e2) {}
-              }
-              break;
-            }
-            const invJson = await invRes.json();
-            const invResults = Array.isArray(invJson && invJson.results) ? invJson.results : [];
-            const fallbackInvInst = itemEffectiveBank || (!isGenericConnectorName(connectorName) ? connectorName : '');
-            invResults.forEach(function (inv) {
-              const norm = normalizePluggyInvestment(inv, fallbackInvInst || 'Meu Pluggy', 'pluggy');
-              if (norm) collectedInvestments.push(norm);
-            });
-            invTotalPages = Math.max(1, Number(invJson && invJson.totalPages) || 1);
-            invPage++;
-          }
-        } catch (e) {}
-
-        // 5. Buscar Empréstimos (resiliente: nunca quebra contas correntes)
-        try {
-          let loanPage = 1;
-          let loanTotalPages = 1;
-          while (loanPage <= loanTotalPages && loanPage <= 5) {
-            const loanUrl = baseUrl + '/loans?itemId=' + encodeURIComponent(itemId) + '&pageSize=500&page=' + loanPage;
-            const loanRes = await fetch(loanUrl, {
-              method: 'GET',
-              headers: buildPluggyHeaders({ 'X-API-KEY': apiKey })
-            });
-            if (!loanRes.ok) {
-              if (loanRes.status === 403) {
-                try {
-                  const errBody = await loanRes.text();
-                  if (/Rota\s+n[aã]o\s+permitida/i.test(errBody)) workerNeedsUpdate = true;
-                } catch (e2) {}
-              }
-              break;
-            }
-            const loanJson = await loanRes.json();
-            const loanResults = Array.isArray(loanJson && loanJson.results) ? loanJson.results : [];
-            const fallbackLoanInst = itemEffectiveBank || (!isGenericConnectorName(connectorName) ? connectorName : '');
-            loanResults.forEach(function (ln) {
-              const norm = normalizePluggyLoan(ln, fallbackLoanInst || 'Meu Pluggy', 'pluggy');
-              if (norm) collectedLoans.push(norm);
-            });
-            loanTotalPages = Math.max(1, Number(loanJson && loanJson.totalPages) || 1);
-            loanPage++;
-          }
-        } catch (e) {}
+        if (itemFailed) {
+          failedItems.push({ itemId: itemId, label: itemLabel, reason: itemFailReason });
+        }
       }
 
       const consolidatedCards = consolidateCreditCardsList(collectedCreditCards);
+      const hasAnyCollected = Boolean(
+        collectedAccounts.length ||
+        consolidatedCards.length ||
+        collectedTxs.length ||
+        collectedCardTxs.length ||
+        collectedInvestments.length ||
+        collectedLoans.length
+      );
 
-      if (!collectedAccounts.length && !consolidatedCards.length && !collectedTxs.length && !collectedCardTxs.length && !collectedInvestments.length && !collectedLoans.length) {
+      if (!hasAnyCollected && failedItems.length > 0) {
+        if (firstItemError) throw firstItemError;
+        throw new Error('Falha ao buscar contas do Meu Pluggy (' + failedItems[0].reason + ').');
+      }
+
+      if (!hasAnyCollected) {
         if (ignoredCreditCount > 0) {
           setPluggyStatus(
             'err',
@@ -3686,20 +3839,12 @@
         return;
       }
 
-      const summaryParts = [];
-      if (collectedAccounts.length) summaryParts.push(collectedAccounts.length + ' conta(s)');
-      if (collectedTxs.length) summaryParts.push(collectedTxs.length + ' lanç.');
-      if (consolidatedCards.length) summaryParts.push(consolidatedCards.length + ' cartão(ões)');
-      if (collectedCardTxs.length) summaryParts.push(collectedCardTxs.length + ' compra(s) cartão');
-      if (collectedInvestments.length) summaryParts.push(collectedInvestments.length + ' invest.');
-      if (collectedLoans.length) summaryParts.push(collectedLoans.length + ' emprést.');
-
-      setPluggyStatus(
-        'ok',
-        'Dados carregados do Meu Pluggy (' + summaryParts.join(' • ') + ' • a partir de ' + formatDateBR(fromDate) + ' até próximos lançamentos). Revise na prévia.'
-      );
-      openPreviewModal({
+      const allItemsSucceeded = failedItems.length === 0;
+      const payload = {
         source: 'pluggy',
+        syncMode: effectiveMode,
+        allItemsSucceeded: allItemsSucceeded,
+        failedItems: failedItems,
         label: 'Meu Pluggy (desde ' + formatDateBR(fromDate) + ')',
         accounts: collectedAccounts,
         creditCards: consolidatedCards,
@@ -3715,7 +3860,97 @@
         workerNeedsUpdate: workerNeedsUpdate,
         fromDate: fromDate,
         toDate: toDate
-      });
+      };
+
+      if (shouldDirectApply) {
+        const rows = preparePreviewTransactions(collectedTxs, false);
+        const ccRows = preparePreviewCardTransactions(collectedCardTxs);
+        const b = bridge();
+        const existingCaixinhaIds = new Set(
+          ((b && b.getState && Array.isArray(b.getState().caixinhas)) ? b.getState().caixinhas : [])
+            .map(function (c) { return String(c && c.id || ''); })
+        );
+        const linkedInvItems = collectedInvestments
+          .filter(function (inv) { return inv && existingCaixinhaIds.has(String(inv.caixinhaId || '')); })
+          .map(function (inv) { return { inv: inv, selected: true }; });
+
+        const commitRes = commitImport(payload, rows, ccRows, linkedInvItems, [], false, {
+          silentFeedback: true,
+          skipCloseModal: true
+        }) || {};
+
+        const normalCount = (commitRes.normalAdded || 0) + (commitRes.normalUpdated || 0);
+        const transferCount = (commitRes.transferAdded || 0) + (commitRes.transferUpdated || 0);
+        const ccCount = (commitRes.ccAdded || 0) + (commitRes.ccUpdated || 0);
+        const totalNew = normalCount + transferCount + ccCount;
+        const workerHint = workerNeedsUpdate ? ' (Atualize o Cloudflare Worker para incluir Investimentos/Empréstimos.)' : '';
+
+        if (!allItemsSucceeded) {
+          const failDetail = failedItems.map(function (f) { return f.label + ' (' + f.reason + ')'; }).join('; ');
+          const partialParts = [];
+          if (normalCount > 0) partialParts.push('+' + normalCount + ' lançamento(s)');
+          if (transferCount > 0) partialParts.push(transferCount + ' transferência(s) interna(s)');
+          if (ccCount > 0) partialParts.push(ccCount + ' compra(s) no cartão');
+          const partialSummary = partialParts.length ? (partialParts.join(', ') + ' aplicados dos demais bancos. ') : '';
+          const warnMsg =
+            '⚠️ Atualização parcial (' + failedItems.length + ' de ' + cfg.itemIds.length + ' item(ns) falharam: ' + failDetail + '). ' +
+            partialSummary +
+            'A data da última atualização foi mantida em ' + formatDateBR(prevLastSyncDate) + ' para não pular lançamentos na próxima tentativa.';
+          setPluggyStatus('err', warnMsg);
+        } else if (totalNew === 0) {
+          const upToDateMsg =
+            '✓ Tudo em dia! Nenhum lançamento novo desde ' + formatDateBR(prevLastSyncDate) +
+            ' • Saldos atualizados (busca a partir de ' + formatDateBR(fromDate) + ').' + workerHint;
+          setPluggyStatus('ok', upToDateMsg);
+        } else {
+          const incParts = [];
+          if (normalCount > 0) incParts.push('+' + normalCount + ' lançamento(s)');
+          if (transferCount > 0) incParts.push(transferCount + ' transferência(s) interna(s)');
+          if (ccCount > 0) incParts.push(ccCount + ' compra(s) no cartão');
+          const incMsg =
+            '✓ Atualização incremental concluída (desde ' + formatDateBR(fromDate) + '): ' +
+            incParts.join(', ') + ' • Saldos atualizados.' + workerHint;
+          setPluggyStatus('ok', incMsg);
+        }
+
+        return {
+          mode: effectiveMode,
+          directApplied: true,
+          allItemsSucceeded: allItemsSucceeded,
+          failedItems: failedItems,
+          fromDate: fromDate,
+          summary: commitRes
+        };
+      }
+
+      const summaryParts = [];
+      if (collectedAccounts.length) summaryParts.push(collectedAccounts.length + ' conta(s)');
+      if (collectedTxs.length) summaryParts.push(collectedTxs.length + ' lanç.');
+      if (consolidatedCards.length) summaryParts.push(consolidatedCards.length + ' cartão(ões)');
+      if (collectedCardTxs.length) summaryParts.push(collectedCardTxs.length + ' compra(s) cartão');
+      if (collectedInvestments.length) summaryParts.push(collectedInvestments.length + ' invest.');
+      if (collectedLoans.length) summaryParts.push(collectedLoans.length + ' emprést.');
+
+      if (!allItemsSucceeded) {
+        const failDetailPrev = failedItems.map(function (f) { return f.label + ' (' + f.reason + ')'; }).join('; ');
+        setPluggyStatus(
+          'err',
+          '⚠️ Sincronização parcial (' + failedItems.length + ' item(ns) falharam: ' + failDetailPrev + '). Revise os demais dados na prévia — a data da última atualização será mantida para não pular lançamentos.'
+        );
+      } else {
+        setPluggyStatus(
+          'ok',
+          'Dados carregados do Meu Pluggy (' + summaryParts.join(' • ') + ' • a partir de ' + formatDateBR(fromDate) + ' até próximos lançamentos). Revise na prévia.'
+        );
+      }
+      openPreviewModal(payload);
+      return {
+        mode: effectiveMode,
+        directApplied: false,
+        allItemsSucceeded: allItemsSucceeded,
+        failedItems: failedItems,
+        fromDate: fromDate
+      };
     } catch (err) {
       const msg = String(err && err.message ? err.message : err);
       const isCorsOrNet = err instanceof TypeError || /Failed to fetch|NetworkError|Load failed|CORS/i.test(msg);
@@ -3729,7 +3964,7 @@
       }
     } finally {
       pluggyBusy = false;
-      if (syncBtn) syncBtn.disabled = false;
+      updatePluggyControls(loadOfConfig());
     }
   }
 
@@ -4278,6 +4513,16 @@
         )
         : '';
 
+      const partialFailWarnHtml = (payload.allItemsSucceeded === false && Array.isArray(payload.failedItems) && payload.failedItems.length > 0)
+        ? (
+          '<div class="of-notice-info is-warn">' +
+            '⚠️ <strong>Sincronização parcial:</strong> ' + esc(String(payload.failedItems.length)) + ' conexão(ões) falharam (' +
+            esc(payload.failedItems.map(function (f) { return f.label + ': ' + f.reason; }).join('; ')) +
+            '). Ao confirmar, a data da última atualização será mantida para não pular lançamentos na próxima tentativa.' +
+          '</div>'
+        )
+        : '';
+
       const existingRulesCount = (b && b.getState && Array.isArray(b.getState().rules)) ? b.getState().rules.length : 0;
       const totalNewRulesCount = existingRulesCount + s.txSelCount + s.ccSelCount;
       const sheetsLimitWarnHtml = (totalNewRulesCount > 1200)
@@ -4564,6 +4809,7 @@
       bodyEl.innerHTML =
         creditBannerHtml +
         workerWarnHtml +
+        partialFailWarnHtml +
         sheetsLimitWarnHtml +
         tabsHtml +
         tabContentHtml +
@@ -4773,16 +5019,20 @@
     renderPreview();
   }
 
-  function upsertAccounts(newAccounts) {
+  function upsertAccounts(newAccounts, preserveTxCount) {
     if (!Array.isArray(newAccounts) || !newAccounts.length) return;
     newAccounts.forEach(function (acc) {
       if (!acc || !acc.id || isCreditAccount(acc)) return;
       const idx = ofState.accounts.findIndex(function (a) { return a.id === acc.id; });
       if (idx >= 0) {
+        const prev = ofState.accounts[idx];
         ofState.accounts[idx] = {
-          ...ofState.accounts[idx],
+          ...prev,
           ...acc,
-          balance: acc.balance !== null && acc.balance !== undefined ? acc.balance : ofState.accounts[idx].balance
+          balance: acc.balance !== null && acc.balance !== undefined ? acc.balance : prev.balance,
+          txCount: preserveTxCount
+            ? Math.max(Number(prev.txCount) || 0, Number(acc.txCount) || 0)
+            : (acc.txCount != null ? acc.txCount : prev.txCount)
         };
       } else {
         // Conta real chegou: remove placeholder manual da mesma instituição (saldo bancário já reflete tudo)
@@ -4798,7 +5048,7 @@
     });
   }
 
-  function upsertCreditCards(newCards) {
+  function upsertCreditCards(newCards, preserveTxCount) {
     if (!Array.isArray(newCards) || !newCards.length) return;
     if (!Array.isArray(ofState.creditCards)) ofState.creditCards = [];
     const incoming = consolidateCreditCardsList(newCards);
@@ -4817,7 +5067,15 @@
         });
       }
       if (idx >= 0) {
-        ofState.creditCards[idx] = { ...ofState.creditCards[idx], ...cc, acctMask: '' };
+        const prev = ofState.creditCards[idx];
+        ofState.creditCards[idx] = {
+          ...prev,
+          ...cc,
+          acctMask: '',
+          txCount: preserveTxCount
+            ? Math.max(Number(prev.txCount) || 0, Number(cc.txCount) || 0)
+            : (cc.txCount != null ? cc.txCount : prev.txCount)
+        };
       } else {
         ofState.creditCards.unshift({ ...cc, acctMask: '' });
       }
@@ -4853,16 +5111,18 @@
     });
   }
 
-  function commitImport(payload, rows, ccRows, invItems, loanItems, shouldReconcile) {
+  function commitImport(payload, rows, ccRows, invItems, loanItems, shouldReconcile, opts) {
     const b = bridge();
-    if (!b) return;
+    if (!b) return null;
 
+    const commitOpts = (opts && typeof opts === 'object') ? opts : {};
     const nowIso = new Date().toISOString();
 
     // 1. Importar transações selecionadas de Conta Corrente (replaceExistingIds: true evita duplicação em "Selecionar todos")
     const selectedTxs = (rows || []).filter(function (r) { return r.selected; });
     const batchTxIds = new Set();
-    const rulesToImport = [];
+    const normalRulesToImport = [];
+    const transferRulesToImport = [];
     const legacyIdsByTransferId = {};
     selectedTxs.forEach(function (r) {
       if (!r || !r.id || batchTxIds.has(r.id)) return;
@@ -4871,7 +5131,7 @@
         // Transferência histórica do banco: já refletida nos saldos reais -> NUNCA ajusta saldo individual
         const legIds = (r.replacesRuleIds || []).filter(Boolean).map(String);
         if (legIds.length) legacyIdsByTransferId[r.id] = legIds;
-        rulesToImport.push({
+        transferRulesToImport.push({
           id: r.id,
           pilar: 'transfer',
           desc: r.desc,
@@ -4889,7 +5149,7 @@
         });
         return;
       }
-      rulesToImport.push({
+      normalRulesToImport.push({
         id: r.id,
         pilar: r.pilar,
         desc: r.desc,
@@ -4904,7 +5164,9 @@
       });
     });
 
-    const txResult = b.importRules(rulesToImport, { silent: true, replaceExistingIds: true });
+    const normalRes = b.importRules(normalRulesToImport, { silent: true, replaceExistingIds: true });
+    const transferRes = b.importRules(transferRulesToImport, { silent: true, replaceExistingIds: true });
+    const txAddedCount = (normalRes.addedCount || 0) + (transferRes.addedCount || 0);
 
     // Upgrade atômico: só remove as 2 pernas antigas (Saída + Entrada) das transferências confirmadas em state.rules
     const legacyTransferIds = Object.keys(legacyIdsByTransferId);
@@ -4960,7 +5222,8 @@
       ofState.importedIds[r.id] = {
         at: nowIso,
         date: r.date,
-        amount: r.absAmount
+        amount: r.absAmount,
+        bank: r.bank || r.cardName || ''
       };
     });
 
@@ -4975,12 +5238,26 @@
     const loanResult = importLoanInstallmentsToRules(selectedLoans, { silent: true });
 
     // 4. Persistir contas, cartões, investimentos e empréstimos no resumo Open Finance
-    upsertAccounts(payload.accounts || []);
+    const preserveTxCount = Boolean(payload && (payload.syncMode === 'incremental' || payload.allItemsSucceeded === false));
+    upsertAccounts(payload.accounts || [], preserveTxCount);
     const hadCardsBefore = (ofState.creditCards || []).length;
-    upsertCreditCards(payload.creditCards || []);
+    upsertCreditCards(payload.creditCards || [], preserveTxCount);
     upsertInvestments(payload.investments || []);
     upsertLoans(payload.loans || []);
-    ofState.lastSyncAt = nowIso;
+
+    // Regra crítica de integridade: só Pluggy completo (todos os items OK) pode avançar lastSyncAt
+    const isPluggyComplete = Boolean(payload && payload.source === 'pluggy' && payload.allItemsSucceeded === true);
+    if (isPluggyComplete) {
+      ofState.lastSyncAt = nowIso;
+      if (payload.syncMode === 'incremental' || payload.syncMode === 'full') {
+        ofState.lastSyncMode = payload.syncMode;
+      }
+      if (payload.fromDate) {
+        ofState.lastSyncFromDate = String(payload.fromDate);
+      }
+    } else if (payload && payload.source && payload.source !== 'sandbox' && payload.source !== 'pluggy' && (payload.accounts || []).length > 0) {
+      ofState.lastBalanceImportAt = nowIso;
+    }
     saveOfState();
     if (((payload.creditCards && payload.creditCards.length > 0) || (ofState.creditCards || []).length !== hadCardsBefore) && b && typeof b.schedulePush === 'function') {
       b.schedulePush();
@@ -4995,22 +5272,40 @@
       b.renderAll();
     }
 
-    closeModal();
+    if (!commitOpts.skipCloseModal) {
+      closeModal();
+    }
     render();
 
-    const msgParts = [];
-    if (txResult.addedCount > 0) msgParts.push(txResult.addedCount + ' lançamento(s) em conta');
-    const ccTotalDone = (ccResult.addedCount || 0) + (ccResult.updatedCount || 0);
-    if (ccTotalDone > 0) msgParts.push(ccTotalDone + ' compra(s) no cartão');
-    const invSynced = (invResult.addedCount || 0) + (invResult.updatedCount || 0);
-    if (invSynced > 0) msgParts.push(invSynced + ' investimento(s) em Caixinhas');
-    const loanSynced = (loanResult.addedCount || 0) + (loanResult.updatedCount || 0);
-    if (loanSynced > 0) msgParts.push(loanSynced + ' empréstimo(s) no fluxo');
+    if (!commitOpts.silentFeedback) {
+      const msgParts = [];
+      if (txAddedCount > 0) msgParts.push(txAddedCount + ' lançamento(s) em conta');
+      const ccTotalDone = (ccResult.addedCount || 0) + (ccResult.updatedCount || 0);
+      if (ccTotalDone > 0) msgParts.push(ccTotalDone + ' compra(s) no cartão');
+      const invSynced = (invResult.addedCount || 0) + (invResult.updatedCount || 0);
+      if (invSynced > 0) msgParts.push(invSynced + ' investimento(s) em Caixinhas');
+      const loanSynced = (loanResult.addedCount || 0) + (loanResult.updatedCount || 0);
+      if (loanSynced > 0) msgParts.push(loanSynced + ' empréstimo(s) no fluxo');
 
-    showLocalFeedback(
-      'ok',
-      (msgParts.length ? (msgParts.join(' • ') + '!') : 'Resumo Open Finance atualizado.') + recInfo
-    );
+      showLocalFeedback(
+        'ok',
+        (msgParts.length ? (msgParts.join(' • ') + '!') : 'Resumo Open Finance atualizado.') + recInfo
+      );
+    }
+
+    return {
+      normalAdded: normalRes.addedCount || 0,
+      normalUpdated: normalRes.updatedCount || 0,
+      transferAdded: transferRes.addedCount || 0,
+      transferUpdated: transferRes.updatedCount || 0,
+      ccAdded: ccResult.addedCount || 0,
+      ccUpdated: ccResult.updatedCount || 0,
+      invAdded: invResult.addedCount || 0,
+      invUpdated: invResult.updatedCount || 0,
+      loanAdded: loanResult.addedCount || 0,
+      loanUpdated: loanResult.updatedCount || 0,
+      lastSyncAtAdvanced: isPluggyComplete
+    };
   }
 
   // ===== MODAL: CONFIGURAR MEU PLUGGY =====
@@ -5054,6 +5349,12 @@
         '<input type="date" id="ofCfgFromDate" min="' + esc(getMinFromDate()) + '" max="' + esc(getTodayStr()) + '" value="' + esc(cfg.fromDate || defFrom) + '">' +
       '</div>' +
       '<div class="fg">' +
+        '<label class="of-toggle-lbl of-ignore-credit-lbl">' +
+          '<input type="checkbox" id="ofCfgAutoApply"' + (cfg.autoApplyIncremental !== false ? ' checked' : '') + '>' +
+          '<span><strong>Aplicar novos lançamentos automaticamente ao atualizar (sem abrir prévia)</strong><br><small style="color:var(--muted);font-weight:500">Ignora duplicados automaticamente, consolida transferências internas entre suas 4 contas e mantém o Cartão Porto 100% manual.</small></span>' +
+        '</label>' +
+      '</div>' +
+      '<div class="fg">' +
         '<label for="ofCfgItemIds">Item IDs das Contas Conectadas (1 por linha ou separados por vírgula)</label>' +
         '<textarea id="ofCfgItemIds" class="of-textarea" rows="3" placeholder="Ex.: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d">' + esc(cfg.itemIds.join('\n')) + '</textarea>' +
       '</div>' +
@@ -5091,6 +5392,8 @@
       const clientId = String(document.getElementById('ofCfgClientId').value || '').trim();
       const clientSecret = String(document.getElementById('ofCfgClientSecret').value || '').trim();
       const fromDateVal = String(document.getElementById('ofCfgFromDate').value || '').trim();
+      const autoApplyEl = document.getElementById('ofCfgAutoApply');
+      const autoApplyIncremental = autoApplyEl ? Boolean(autoApplyEl.checked) : true;
       const rawItems = String(document.getElementById('ofCfgItemIds').value || '');
       const itemIds = rawItems
         .split(/[\s,;]+/)
@@ -5123,6 +5426,7 @@
           clientId: clientId,
           clientSecret: clientSecret,
           fromDate: fromCheck.date,
+          autoApplyIncremental: autoApplyIncremental,
           itemIds: itemIds
         }
       };
@@ -5148,7 +5452,7 @@
     };
 
     document.getElementById('ofCfgClear').onclick = function () {
-      saveOfConfig({ proxyUrl: '', proxyToken: '', clientId: '', clientSecret: '', fromDate: getDefaultFromDate(), itemIds: [] });
+      saveOfConfig({ proxyUrl: '', proxyToken: '', clientId: '', clientSecret: '', fromDate: getDefaultFromDate(), autoApplyIncremental: true, itemIds: [] });
       closeModal();
       render();
     };
@@ -5171,7 +5475,7 @@
       saveOfConfig(parsed.cfg);
       closeModal();
       render();
-      syncPluggy();
+      syncPluggy({ mode: 'auto' });
     };
   }
 
@@ -5374,11 +5678,22 @@
 
     // Pluggy status card
     const cfg = loadOfConfig();
+    updatePluggyControls(cfg);
     if (!pluggyBusy) {
       if (cfg.itemIds.length) {
-        const modeTxt = cfg.proxyUrl ? 'via Proxy HTTPS privado' : 'conexão direta';
-        const periodTxt = 'a partir de ' + formatDateBR(cfg.fromDate || getDefaultFromDate()) + ' até próximos lançamentos';
-        setPluggyStatus('ok', 'Configurado (' + cfg.itemIds.length + ' Item ID(s) • ' + modeTxt + ' • ' + periodTxt + '). Pronto para sincronizar.');
+        const incInfo = computeIncrementalFromDate(ofState.lastSyncAt, cfg.fromDate, 3);
+        if (incInfo.mode === 'incremental') {
+          setPluggyStatus(
+            'ok',
+            'Conectado • ' + cfg.itemIds.length + ' item(ns) • Última atualização: ' +
+              formatFullDateTimeBR(ofState.lastSyncAt) +
+              ' • Próxima busca incremental a partir de ' + formatDateBR(incInfo.fromDate)
+          );
+        } else {
+          const modeTxt = cfg.proxyUrl ? 'via Proxy HTTPS privado' : 'conexão direta';
+          const periodTxt = 'a partir de ' + formatDateBR(cfg.fromDate || getDefaultFromDate()) + ' até próximos lançamentos';
+          setPluggyStatus('ok', 'Configurado (' + cfg.itemIds.length + ' item(ns) • ' + modeTxt + ' • ' + periodTxt + '). Pronto para sincronizar.');
+        }
       } else {
         setPluggyStatus('', 'Conexão automática ainda não configurada. Use "Configurar Meu Pluggy" ou importe OFX/CSV grátis ao lado.');
       }
@@ -5754,7 +6069,14 @@
 
   // ===== TRANSFERÊNCIAS: SALDOS INDIVIDUAIS (manuais) & REPROCESSAMENTO =====
   function getLastSyncAt() {
-    return String(ofState.lastSyncAt || '');
+    const a = String(ofState.lastSyncAt || '');
+    const b = String(ofState.lastBalanceImportAt || '');
+    if (!a) return b;
+    if (!b) return a;
+    const ta = Date.parse(a);
+    const tb = Date.parse(b);
+    if (isFinite(ta) && isFinite(tb)) return tb > ta ? b : a;
+    return b > a ? b : a;
   }
 
   function findBankAccountByBrand(brandKey) {
@@ -5953,6 +6275,7 @@
     const btnSandbox = document.getElementById('btnOfSandbox');
     const btnConfig = document.getElementById('btnOfConfigPluggy');
     const btnSync = document.getElementById('btnOfSyncPluggy');
+    const btnSyncFull = document.getElementById('btnOfSyncFull');
     const btnReconcileAll = document.getElementById('btnOfReconcileAll');
     const btnSyncAllInv = document.getElementById('btnOfSyncAllInv');
     const chkImportCredit = document.getElementById('ofChkImportCredit');
@@ -6022,7 +6345,15 @@
     }
 
     if (btnSync) {
-      btnSync.addEventListener('click', syncPluggy);
+      btnSync.addEventListener('click', function () {
+        syncPluggy({ mode: 'auto' });
+      });
+    }
+
+    if (btnSyncFull) {
+      btnSyncFull.addEventListener('click', function () {
+        syncPluggy({ mode: 'full' });
+      });
     }
 
     if (btnReconcileAll) {
@@ -6206,8 +6537,13 @@
     openConfig: function () { openPluggyConfigModal(''); },
     applyManualTransferDelta: applyManualTransferDelta,
     getLastSyncAt: getLastSyncAt,
+    computeIncrementalFromDate: computeIncrementalFromDate,
     reprocessExistingTransfers: reprocessExistingTransfers,
     _parsers: {
+      computeIncrementalFromDate: computeIncrementalFromDate,
+      extractLocalIsoDate: extractLocalIsoDate,
+      loadOfConfig: loadOfConfig,
+      saveOfConfig: saveOfConfig,
       pairInternalTransfers: pairInternalTransfers,
       isWithinOneBusinessDay: isWithinOneBusinessDay,
       normalizeOwnAccountName: normalizeOwnAccountName,
