@@ -6452,9 +6452,6 @@
               '</div>' +
             '</div>' +
             '<div class="of-acc-acts">' +
-              (hasBal
-                ? '<button type="button" class="btn btn-green btn-sm" data-of-rec-acc="' + esc(acc.id) + '">Conciliar Saldo</button>'
-                : '') +
               '<button type="button" class="btn btn-red btn-sm" data-of-del-acc="' + esc(acc.id) + '">Remover</button>' +
             '</div>' +
           '</div>'
@@ -6579,7 +6576,7 @@
         loanListEl.innerHTML =
           '<div class="of-empty">' +
             'Nenhum contrato de empréstimo ativo registrado.<br>' +
-            'Quando sincronizado, edite o valor da parcela aqui ou diretamente em <strong>Mês a Mês</strong>.' +
+            'Quando sincronizado, ajuste o valor da parcela aqui em <strong>Ajustes</strong>.' +
           '</div>';
       } else {
         loanListEl.innerHTML = loans.map(function (ln) {
@@ -6651,18 +6648,9 @@
       return '<option value="' + esc(opt.value) + '"' + (opt.value === currentBrand ? ' selected' : '') + '>' + esc(opt.label) + '</option>';
     }).join('');
 
-    const cycCur = (ofState.cardCycles && ofState.cardCycles[currentBrand]) ? ofState.cardCycles[currentBrand] : null;
-    const initDue = (cycCur && cycCur.manualDue && sanitizeCycleDay(cycCur.dueDay))
-      ? cycCur.dueDay
-      : (sanitizeCycleDay(card.dueDay) || extractDayFromIso(card.balanceDueDate) || (cycCur ? sanitizeCycleDay(cycCur.dueDay) : null));
-    const initCloseReal = (cycCur && cycCur.manualClosing && sanitizeCycleDay(cycCur.closingDay))
-      ? cycCur.closingDay
-      : (sanitizeCycleDay(card.closingDay) || extractDayFromIso(card.balanceCloseDate) || (cycCur ? sanitizeCycleDay(cycCur.closingDay) : null));
-    const initCloseEst = !initCloseReal && initDue ? estimateClosingDayFromDue(initDue) : null;
-
     const bodyEl = openModal(
-      'Editar Cartão — Emissor, Cor & Ciclo',
-      '<p class="of-card-sub" style="margin-bottom:10px">Escolha a instituição deste cartão sincronizado (<strong>Nubank</strong>, <strong>Mercado Pago</strong> ou <strong>Itaú</strong>; o Cartão Porto permanece manual) e ajuste os dias de fechamento e vencimento se necessário.</p>' +
+      'Editar Cartão — Emissor & Cor',
+      '<p class="of-card-sub" style="margin-bottom:10px">Escolha a instituição deste cartão sincronizado (<strong>Nubank</strong>, <strong>Mercado Pago</strong> ou <strong>Itaú</strong>; o Cartão Porto permanece manual). Para datas de fechamento e vencimento, use <strong>⚙ Ciclos &amp; Porto Manual</strong>.</p>' +
       '<div class="of-edit-card-preview" id="ofEditCardPreview" data-card-brand="' + esc(currentBrand) + '">' +
         '<span class="card-pill cc-pill" id="ofEditCardPreviewPill" data-card-brand="' + esc(currentBrand) + '">💳 ' + esc(initialMeta.prefix) + '</span>' +
         '<span class="hint-txt">Prévia da tag</span>' +
@@ -6675,16 +6663,6 @@
         '<label for="ofEditCardName">Nome exibido do Cartão (derivado da instituição)</label>' +
         '<input type="text" id="ofEditCardName" maxlength="40" value="' + esc(initialMeta.prefix) + '" readonly aria-readonly="true" autocomplete="off">' +
       '</div>' +
-      '<div class="row-2">' +
-        '<div class="fg">' +
-          '<label for="ofEditCardClosingDay">Dia de Fechamento (1–31)' + (initCloseEst ? ' <span class="of-cycle-est">~ Estimado</span>' : '') + '</label>' +
-          '<input type="number" id="ofEditCardClosingDay" min="1" max="31" placeholder="' + esc(initCloseEst ? ('~ Estimado: dia ' + initCloseEst) : 'Ex.: 10') + '" value="' + esc(initCloseReal != null ? String(initCloseReal) : '') + '">' +
-        '</div>' +
-        '<div class="fg">' +
-          '<label for="ofEditCardDueDay">Dia de Vencimento (1–31)</label>' +
-          '<input type="number" id="ofEditCardDueDay" min="1" max="31" placeholder="Ex.: 17" value="' + esc(initDue != null ? String(initDue) : '') + '">' +
-        '</div>' +
-      '</div>' +
       '<div id="ofEditCardMsg" class="of-feedback" hidden style="margin-bottom:10px"></div>' +
       '<div class="of-modal-foot">' +
         '<button type="button" class="btn" id="ofEditCardCancel">Cancelar</button>' +
@@ -6696,8 +6674,6 @@
 
     const brandSel = document.getElementById('ofEditCardBrand');
     const nameInp = document.getElementById('ofEditCardName');
-    const closeInp = document.getElementById('ofEditCardClosingDay');
-    const dueInp = document.getElementById('ofEditCardDueDay');
     const previewBox = document.getElementById('ofEditCardPreview');
     const previewPill = document.getElementById('ofEditCardPreviewPill');
     const msgEl = document.getElementById('ofEditCardMsg');
@@ -6739,18 +6715,6 @@
           if (brandSel) brandSel.focus();
           return;
         }
-        const rawClose = closeInp ? String(closeInp.value || '').trim() : '';
-        const rawDue = dueInp ? String(dueInp.value || '').trim() : '';
-        const parsedClose = rawClose ? sanitizeCycleDay(rawClose) : null;
-        const parsedDue = rawDue ? sanitizeCycleDay(rawDue) : null;
-        if ((rawClose && !parsedClose) || (rawDue && !parsedDue)) {
-          if (msgEl) {
-            msgEl.hidden = false;
-            msgEl.className = 'of-feedback err';
-            msgEl.textContent = 'Informe dias válidos entre 1 e 31 para fechamento e vencimento.';
-          }
-          return;
-        }
         const newName = brandMeta.prefix;
         const newBank = brandMeta.bank;
         const oldCardName = String(card.cardName || card.name || '').trim();
@@ -6764,41 +6728,11 @@
           bank: newBank
         };
 
-        if (!ofState.cardCycles || typeof ofState.cardCycles !== 'object') {
-          ofState.cardCycles = {};
-        }
-        const prevCyc = ofState.cardCycles[selectedBrand] || {};
-        const apiDays = computeApiCardCycleDays(card);
-        const closeChanged = parsedClose !== initCloseReal;
-        const dueChanged = parsedDue !== initDue;
-        const nextManualClose = parsedClose === null
-          ? false
-          : (closeChanged ? (parsedClose !== apiDays.closingDay) : Boolean(prevCyc.manualClosing));
-        const nextManualDue = parsedDue === null
-          ? false
-          : (dueChanged ? (parsedDue !== apiDays.dueDay) : Boolean(prevCyc.manualDue));
-
-        if (nextManualClose || nextManualDue || (prevCyc.manualBillAmount != null) || prevCyc.manualBillYm) {
-          ofState.cardCycles[selectedBrand] = {
-            closingDay: nextManualClose ? parsedClose : null,
-            dueDay: nextManualDue ? parsedDue : null,
-            manualClosing: nextManualClose,
-            manualDue: nextManualDue,
-            manualBillAmount: prevCyc.manualBillAmount != null ? prevCyc.manualBillAmount : null,
-            manualBillYm: prevCyc.manualBillYm || '',
-            updatedAt: new Date().toISOString()
-          };
-        } else if (ofState.cardCycles[selectedBrand]) {
-          delete ofState.cardCycles[selectedBrand];
-        }
-
         card.name = newName;
         card.cardName = newName;
         card.bank = newBank;
         card.brand = selectedBrand;
         card.acctMask = '';
-        card.closingDay = nextManualClose ? parsedClose : (apiDays.closingDay || null);
-        card.dueDay = nextManualDue ? parsedDue : (apiDays.dueDay || null);
         card.updatedAt = new Date().toISOString();
         ofState.creditCards = consolidateCreditCardsList(ofState.creditCards);
         saveOfState();
@@ -7482,12 +7416,6 @@
 
     if (accListEl) {
       accListEl.addEventListener('click', function (e) {
-        const recBtn = e.target.closest('[data-of-rec-acc]');
-        if (recBtn) {
-          const acc = ofState.accounts.find(function (a) { return a.id === recBtn.dataset.ofRecAcc; });
-          if (acc) openReconcileModal(acc.balance, acc.bank);
-          return;
-        }
         const delBtn = e.target.closest('[data-of-del-acc]');
         if (delBtn) {
           const id = delBtn.dataset.ofDelAcc;
@@ -7574,42 +7502,6 @@
           saveOfState();
           render();
         }
-      });
-    }
-
-    const btnCfgSheets = document.getElementById('btnCfgSheets');
-    if (btnCfgSheets) {
-      btnCfgSheets.addEventListener('click', function () {
-        const syncBtnEl = document.getElementById('btnSync');
-        if (syncBtnEl) syncBtnEl.click();
-      });
-    }
-
-    const btnCfgBackup = document.getElementById('btnCfgBackup');
-    if (btnCfgBackup) {
-      btnCfgBackup.addEventListener('click', function () {
-        const targetOrigin = (window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
-        if (window.parent && window.parent !== window && typeof window.parent.postMessage === 'function') {
-          try {
-            window.parent.postMessage({ type: 'cv-open-backup' }, targetOrigin);
-            return;
-          } catch (e) {}
-        }
-        showLocalFeedback('ok', 'Abra o painel principal do Controle Vida para exportar ou restaurar o Backup JSON.');
-      });
-    }
-
-    const btnCfgUpdate = document.getElementById('btnCfgUpdate');
-    if (btnCfgUpdate) {
-      btnCfgUpdate.addEventListener('click', function () {
-        const targetOrigin = (window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
-        if (window.parent && window.parent !== window && typeof window.parent.postMessage === 'function') {
-          try {
-            window.parent.postMessage({ type: 'cv-open-update' }, targetOrigin);
-            return;
-          } catch (e) {}
-        }
-        showLocalFeedback('ok', 'Versão instalada: v1.0.7. Abra o painel principal do Controle Vida para verificar atualizações.');
       });
     }
 

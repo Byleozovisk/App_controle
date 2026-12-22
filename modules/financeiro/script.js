@@ -1579,7 +1579,7 @@
         const safeDate = escapeHtml(dayObj.dateStr);
         const safeRuleId = escapeHtml(it.ruleId);
         const actionBtn = it.isCardBillAuto
-          ? `<button type="button" class="btn btn-sm" data-open-card-cycles="${escapeHtml(it.billBrand || '')}">⚙ Configurar ciclo</button>`
+          ? ''
           : (it.isDailyAuto
             ? `<button class="btn btn-edit btn-sm" data-edit-daily-budget="1">Editar</button><button class="btn btn-sm" data-toggle-daily="${safeDate}">Pausar hoje</button><button class="btn btn-red btn-sm" data-del-daily-budget="1">Excluir</button>`
             : `<button class="btn btn-edit btn-sm" data-edit-rule="${safeRuleId}" data-occ-date="${safeDate}">Editar</button><button class="btn btn-red btn-sm" data-del-rule="${safeRuleId}" data-occ-date="${safeDate}">Excluir</button>`);
@@ -1764,9 +1764,8 @@
     stripEl.innerHTML = `
       <div class="res-reconcile-txt">
         <span class="res-st-pill st-warn">⚠ Conciliação pendente</span>
-        <span>Diferença entre saldo real (<strong class="cv-num">${escapeHtml(formatBRL(cons.total))}</strong>) e previsto hoje (<strong class="cv-num">${escapeHtml(formatBRL(todayProj))}</strong>): <strong class="cv-num">${escapeHtml(formatSignedBRL(delta))}</strong></span>
+        <span>Diferença entre saldo real (<strong class="cv-num">${escapeHtml(formatBRL(cons.total))}</strong>) e previsto hoje (<strong class="cv-num">${escapeHtml(formatBRL(todayProj))}</strong>): <strong class="cv-num">${escapeHtml(formatSignedBRL(delta))}</strong> &bull; Concilie em <strong>Ajustes</strong>.</span>
       </div>
-      <button type="button" class="btn btn-sm res-reconcile-btn" data-goto-reconcile="1">Conciliar em Ajustes</button>
     `;
   }
 
@@ -1795,8 +1794,7 @@
 
     const nudgeHtml = pendingBrands.length > 0 ? `
       <div class="res-nudge" role="status">
-        <span class="res-nudge-txt">Datas estimadas ou ausentes: <strong>${escapeHtml(pendingBrands.join(', '))}</strong></span>
-        <button type="button" class="btn btn-sm res-nudge-btn" data-open-card-cycles="">⚙ Configurar datas</button>
+        <span class="res-nudge-txt">Datas estimadas ou ausentes: <strong>${escapeHtml(pendingBrands.join(', '))}</strong> &bull; Edite em <strong>Ajustes › ⚙ Ciclos &amp; Porto Manual</strong>.</span>
       </div>
     ` : '';
 
@@ -1816,7 +1814,6 @@
       const remAmt = round2(Math.max(0, totalAmt - paidAmt));
       const isPartialBar = paidAmt > 0.005 && paidAmt < totalAmt - 0.01;
       const paidPct = isPartialBar ? Math.max(2, Math.min(98, Math.round((paidAmt / totalAmt) * 100))) : 0;
-      const showGear = Boolean(b.closingEstimated || !b.closingDay || !b.dueDay || brandKey === 'porto');
       const dueShort = formatShortDateBR(b.dueDate || b.dateStr);
       const closeShort = b.closeDate ? formatShortDateBR(b.closeDate) : (b.closingDay ? ('dia ' + b.closingDay) : 'não informado');
       const srcTxt = srcLabels[b.source || b.billSource] || 'Ciclo do cartão';
@@ -1836,7 +1833,6 @@
             </div>
             <div class="res-row-right">
               <strong class="res-row-val cv-num">${escapeHtml(formatBRL(totalAmt))}</strong>
-              ${showGear ? `<button type="button" class="res-icon-btn" data-open-card-cycles="${escapeHtml(brandKey)}" title="Configurar datas de ${escapeHtml(cardDisplay)}" aria-label="Configurar datas de ${escapeHtml(cardDisplay)}">⚙</button>` : ''}
             </div>
           </div>
           ${isPartialBar ? `
@@ -1859,8 +1855,7 @@
       `;
     }).join('')}</div>` : `
       <div class="res-empty">
-        <p>Nenhuma fatura prevista para <strong>${escapeHtml(formatMonthShort(viewYm))}</strong>.</p>
-        <button type="button" class="btn btn-sm" data-open-card-cycles="">⚙ Configurar ciclos</button>
+        <p>Nenhuma fatura prevista para <strong>${escapeHtml(formatMonthShort(viewYm))}</strong>. Configure os ciclos em <strong>Ajustes</strong> se desejar.</p>
       </div>
     `;
 
@@ -1912,7 +1907,6 @@
             </div>
             <div class="res-row-right">
               <strong class="res-row-val cv-num">${escapeHtml(formatBRL(it.amount))}</strong>
-              <button type="button" class="res-icon-btn" data-open-edit-loan="${escapeHtml(it.id)}" title="Editar parcela de ${escapeHtml(it.name)}" aria-label="Editar parcela de ${escapeHtml(it.name)}">✎</button>
             </div>
           </div>
           <details class="res-details">
@@ -1956,10 +1950,7 @@
 
     document.getElementById('resumoKpis').innerHTML = `
       <div class="kpi">
-        <div class="k-head">
-          <div class="k-lbl">Saldo Inicial</div>
-          <button type="button" class="k-edit-btn" data-edit-opening="1" title="Definir saldo inicial deste mês">✎ Editar</button>
-        </div>
+        <div class="k-lbl">Saldo Inicial</div>
         <div class="k-val cv-num ${mData.opening < 0 ? 'c-red' : ''}">${formatBRL(mData.opening)}</div>
         <div class="k-sub">${getOpeningSubtitle(viewYm)}</div>
       </div>
@@ -2997,46 +2988,6 @@
       return;
     }
 
-    const openCyclesBtn = e.target.closest('[data-open-card-cycles]');
-    if (openCyclesBtn){
-      const focusBrand = openCyclesBtn.dataset.openCardCycles || '';
-      const mdDay = document.getElementById('modalDay');
-      if (mdDay) mdDay.classList.remove('open');
-      const api = getOfApi();
-      if (api && typeof api.openCardCyclesModal === 'function'){
-        api.openCardCyclesModal(focusBrand);
-      }
-      return;
-    }
-
-    const openEditLoanBtn = e.target.closest('[data-open-edit-loan]');
-    if (openEditLoanBtn){
-      const loanId = openEditLoanBtn.dataset.openEditLoan || '';
-      const mdDay = document.getElementById('modalDay');
-      if (mdDay) mdDay.classList.remove('open');
-      const api = getOfApi();
-      if (api && typeof api.openEditLoanModal === 'function'){
-        api.openEditLoanModal(loanId);
-      }
-      return;
-    }
-
-    const gotoRecBtn = e.target.closest('[data-goto-reconcile]');
-    if (gotoRecBtn){
-      const ofTabBtn = document.querySelector('[data-tab="openfinance"]');
-      if (ofTabBtn) ofTabBtn.click();
-      else {
-        activeTab = 'openfinance';
-        renderAll();
-      }
-      const recBtn = document.getElementById('btnOfReconcileAll');
-      if (recBtn){
-        try { if (typeof recBtn.scrollIntoView === 'function') recBtn.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (err) {}
-        try { if (typeof recBtn.focus === 'function') recBtn.focus(); } catch (err) {}
-      }
-      return;
-    }
-
     const editRuleBtn = e.target.closest('[data-edit-rule]');
     if (editRuleBtn){
       const rId = editRuleBtn.dataset.editRule;
@@ -3279,12 +3230,6 @@
     if (st){
       st.textContent = syncStatusMsg;
       st.className = 'sy-stat' + (kind === 'ok' ? ' ok' : kind === 'err' ? ' err' : '');
-    }
-    const cfgPill = document.getElementById('cfgSheetsStatusPill');
-    if (cfgPill){
-      const pillTone = kind === 'ok' ? 'st-ok' : (kind === 'err' ? 'st-danger' : (kind === 'dirty' ? 'st-warn' : (kind === 'busy' ? 'st-info' : 'st-muted')));
-      cfgPill.className = 'cfg-pill ' + pillTone;
-      cfgPill.textContent = lbl || 'Não conectado';
     }
   }
 
