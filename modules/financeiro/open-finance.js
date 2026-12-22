@@ -309,6 +309,173 @@
       .trim();
   }
 
+  function sanitizeCycleDay(val) {
+    if (val === null || val === undefined || val === '') return null;
+    const n = parseInt(String(val).trim(), 10);
+    if (!isFinite(n) || n < 1 || n > 31) return null;
+    return n;
+  }
+
+  function estimateClosingDayFromDue(dueDay) {
+    const d = sanitizeCycleDay(dueDay);
+    if (!d) return null;
+    return ((d - 7 - 1 + 28) % 28) + 1;
+  }
+
+  function extractDayFromIso(iso) {
+    const s = String(iso || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+    return sanitizeCycleDay(s.slice(8, 10));
+  }
+
+  function normalizePluggyBill(bill) {
+    if (!bill || typeof bill !== 'object') return null;
+    const dueDate = parseFlexibleDate(bill.dueDate || bill.balanceDueDate) || '';
+    if (!dueDate) return null;
+    const closeDate = (bill.billClosingDate != null && bill.billClosingDate !== '')
+      ? (parseFlexibleDate(bill.billClosingDate) || '')
+      : '';
+    const totalParsed = parseFlexibleNumber(bill.totalAmount != null ? bill.totalAmount : bill.amount);
+    const totalAmount = totalParsed !== null ? round2(Math.abs(totalParsed)) : 0;
+    const minParsed = parseFlexibleNumber(bill.minimumPaymentAmount);
+    const minimumPaymentAmount = minParsed !== null ? round2(Math.abs(minParsed)) : null;
+
+    const rawCharges = Array.isArray(bill.financeCharges) ? bill.financeCharges : [];
+    const financeCharges = rawCharges
+      .map(function (fc) {
+        if (!fc || typeof fc !== 'object') return null;
+        const amtP = parseFlexibleNumber(fc.amount);
+        if (amtP === null) return null;
+        return {
+          type: decodeHtmlEntities(fc.type || '').slice(0, 40),
+          amount: round2(Math.abs(amtP)),
+          currencyCode: String(fc.currencyCode || 'BRL').slice(0, 8)
+        };
+      })
+      .filter(Boolean);
+
+    const rawPayments = Array.isArray(bill.payments) ? bill.payments : [];
+    const payments = rawPayments
+      .map(function (p) {
+        if (!p || typeof p !== 'object') return null;
+        const amtP = parseFlexibleNumber(p.amount);
+        const amt = amtP !== null ? round2(Math.abs(amtP)) : 0;
+        const vt = stripAccents(String(p.valueType || '')).trim().toUpperCase();
+        if (amt <= 0.005 && vt !== 'FULL_PAYMENT') return null;
+        return {
+          id: String(p.id || '').trim(),
+          valueType: vt,
+          paymentDate: parseFlexibleDate(p.paymentDate) || '',
+          paymentMode: decodeHtmlEntities(p.paymentMode || '').slice(0, 32),
+          amount: amt,
+          currencyCode: String(p.currencyCode || 'BRL').slice(0, 8)
+        };
+      })
+      .filter(Boolean);
+
+    const paidAmount = round2(payments.reduce(function (acc, p) { return acc + (Number(p.amount) || 0); }, 0));
+    const isFullPaid = payments.some(function (p) { return p.valueType === 'FULL_PAYMENT'; }) ||
+      (totalAmount > 0.005 && paidAmount >= totalAmount - 0.05);
+
+    return {
+      id: String(bill.id || '').trim(),
+      dueDate: dueDate,
+      closeDate: closeDate,
+      totalAmount: totalAmount,
+      minimumPaymentAmount: minimumPaymentAmount,
+      allowsInstallments: Boolean(bill.allowsInstallments),
+      financeCharges: financeCharges,
+      payments: payments,
+      paidAmount: paidAmount,
+      isFullPaid: isFullPaid,
+      source: 'pluggy'
+    };
+  }
+
+  function mergeCreditCardBills(prevBills, nextBills) {
+    const byKey = new Map();
+    function addBill(b) {
+      if (!b || typeof b !== 'object' || !/^\d{4}-\d{2}-\d{2}$/.test(String(b.dueDate || ''))) return;
+      const key = b.id ? ('id:' + String(b.id)) : ('due:' + String(b.dueDate).slice(0, 7));
+      const existing = byKey.get(key);
+      if (!existing) {
+        byKey.set(key, { ...b });
+      } else {
+        byKey.set(key, {
+          ...existing,
+          ...b,
+          closeDate: b.closeDate || existing.closeDate || '',
+          payments: (Array.isArray(b.payments) && b.payments.length) ? b.payments : (existing.payments || []),
+          paidAmount: (Array.isArray(b.payments) && b.payments.length) ? b.paidAmount : Math.max(Number(existing.paidAmount) || 0, Number(b.paidAmount) || 0),
+          isFullPaid: Boolean(b.isFullPaid || existing.isFullPaid)
+        });
+      }
+    }
+    (Array.isArray(prevBills) ? prevBills : []).forEach(addBill);
+    (Array.isArray(nextBills) ? nextBills : []).forEach(addBill);
+    return Array.from(byKey.values()).sort(function (a, b) {
+      return a.dueDate < b.dueDate ? -1 : (a.dueDate > b.dueDate ? 1 : 0);
+    });
+  }
+
+  function sanitizeCardCyclesMap(rawMap) {
+    const out = {};
+    if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out;
+    Object.keys(CARD_BRAND_MAP).forEach(function (br) {
+      const ent = rawMap[br];
+      if (!ent || typeof ent !== 'object') return;
+      const closingDay = sanitizeCycleDay(ent.closingDay);
+      const dueDay = sanitizeCycleDay(ent.dueDay);
+      const manualBillParsed = parseFlexibleNumber(ent.manualBillAmount);
+      const manualBillAmount = (manualBillParsed !== null && manualBillParsed > 0.005) ? round2(Math.abs(manualBillParsed)) : null;
+      const manualBillYm = /^\d{4}-\d{2}$/.test(String(ent.manualBillYm || '').trim()) ? String(ent.manualBillYm).trim() : '';
+      out[br] = {
+        closingDay: closingDay,
+        dueDay: dueDay,
+        manualClosing: Boolean(ent.manualClosing && closingDay),
+        manualDue: Boolean(ent.manualDue && dueDay),
+        manualBillAmount: manualBillAmount,
+        manualBillYm: manualBillYm,
+        updatedAt: typeof ent.updatedAt === 'string' ? ent.updatedAt : ''
+      };
+    });
+    return out;
+  }
+
+  function sanitizeLoanOverridesMap(rawMap) {
+    const out = {};
+    if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out;
+    Object.keys(rawMap).forEach(function (lid) {
+      const ent = rawMap[lid];
+      if (!ent || typeof ent !== 'object') return;
+      const amtP = parseFlexibleNumber(ent.installmentAmount);
+      if (amtP !== null && amtP > 0.005) {
+        out[String(lid)] = {
+          installmentAmount: round2(Math.abs(amtP)),
+          updatedAt: typeof ent.updatedAt === 'string' ? ent.updatedAt : ''
+        };
+      }
+    });
+    return out;
+  }
+
+  function computeApiCardCycleDays(cc) {
+    if (!cc || typeof cc !== 'object') return { closingDay: null, dueDay: null };
+    const bills = Array.isArray(cc.bills) ? cc.bills.filter(function (b) { return b && /^\d{4}-\d{2}-\d{2}$/.test(String(b.dueDate || '')); }) : [];
+    const sorted = bills.slice().sort(function (a, b) { return a.dueDate.localeCompare(b.dueDate); });
+    const latestBill = sorted.length ? sorted[sorted.length - 1] : null;
+    const latestWithClose = sorted.slice().reverse().find(function (b) { return Boolean(b && b.closeDate); }) || null;
+    const apiClose = sanitizeCycleDay(cc.apiClosingDay) ||
+      extractDayFromIso(cc.balanceCloseDate) ||
+      extractDayFromIso(latestWithClose && latestWithClose.closeDate) ||
+      null;
+    const apiDue = sanitizeCycleDay(cc.apiDueDay) ||
+      extractDayFromIso(cc.balanceDueDate) ||
+      extractDayFromIso(latestBill && latestBill.dueDate) ||
+      null;
+    return { closingDay: apiClose, dueDay: apiDue };
+  }
+
   function consolidateCreditCardsList(cards) {
     if (!Array.isArray(cards) || !cards.length) return [];
     const byKey = new Map();
@@ -326,13 +493,19 @@
       const finalBank = (brand !== 'default' && CARD_BRAND_MAP[brand])
         ? CARD_BRAND_MAP[brand].bank
         : (sanitizeCardLabelDigits(cc.bank || finalName).slice(0, 42) || finalName);
+      const normBills = mergeCreditCardBills([], cc.bills);
+      const closingDay = sanitizeCycleDay(cc.closingDay) || extractDayFromIso(cc.balanceCloseDate) || null;
+      const dueDay = sanitizeCycleDay(cc.dueDay) || extractDayFromIso(cc.balanceDueDate) || null;
       const normCard = {
         ...cc,
         name: finalName,
         cardName: finalName,
         bank: finalBank,
         brand: brand,
-        acctMask: ''
+        acctMask: '',
+        closingDay: closingDay,
+        dueDay: dueDay,
+        bills: normBills
       };
       const key = brand !== 'default' ? ('brand:' + brand) : ('name:' + normalizeDescKey(finalName));
       if (!byKey.has(key)) {
@@ -353,6 +526,14 @@
         }
         if (!prev.balanceCloseDate && normCard.balanceCloseDate) prev.balanceCloseDate = normCard.balanceCloseDate;
         if (!prev.balanceDueDate && normCard.balanceDueDate) prev.balanceDueDate = normCard.balanceDueDate;
+        if (!prev.closingDay && normCard.closingDay) prev.closingDay = normCard.closingDay;
+        if (!prev.dueDay && normCard.dueDay) prev.dueDay = normCard.dueDay;
+        if (!prev.apiClosingDay && normCard.apiClosingDay) prev.apiClosingDay = normCard.apiClosingDay;
+        if (!prev.apiDueDay && normCard.apiDueDay) prev.apiDueDay = normCard.apiDueDay;
+        prev.bills = mergeCreditCardBills(prev.bills, normCard.bills);
+        if (normCard.billsUpdatedAt && (!prev.billsUpdatedAt || normCard.billsUpdatedAt > prev.billsUpdatedAt)) {
+          prev.billsUpdatedAt = normCard.billsUpdatedAt;
+        }
         if (!prev.level && normCard.level) prev.level = normCard.level;
         if (normCard.updatedAt && (!prev.updatedAt || normCard.updatedAt > prev.updatedAt)) {
           prev.updatedAt = normCard.updatedAt;
@@ -497,6 +678,21 @@
             rawCreditCards.some(function (c) {
               return c && (Boolean(c.acctMask) || /[•\d]{2,}/.test(String(c.cardName || '')));
             });
+          const cleanedCardCycles = sanitizeCardCyclesMap(p.cardCycles);
+          const cleanedLoanOverrides = sanitizeLoanOverridesMap(p.loanOverrides);
+          const patchedActiveLoans = activeLoans.map(function (ln) {
+            if (!ln || !ln.id) return ln;
+            const ov = cleanedLoanOverrides[String(ln.id)];
+            if (ov && ov.installmentAmount > 0.005) {
+              return {
+                ...ln,
+                installmentAmount: ov.installmentAmount,
+                installmentSource: 'manual',
+                installmentSourceLabel: 'Manual'
+              };
+            }
+            return ln;
+          });
           const nextState = {
             version: 3,
             accounts: Array.isArray(p.accounts)
@@ -504,8 +700,10 @@
               : [],
             creditCards: cleanedCreditCards,
             cardAliases: cleanedAliases,
+            cardCycles: cleanedCardCycles,
             investments: Array.isArray(p.investments) ? p.investments : [],
-            loans: activeLoans,
+            loans: patchedActiveLoans,
+            loanOverrides: cleanedLoanOverrides,
             importedIds: (p.importedIds && typeof p.importedIds === 'object') ? p.importedIds : {},
             importCreditCards: typeof p.importCreditCards === 'boolean' ? p.importCreditCards : true,
             lastSyncAt: typeof p.lastSyncAt === 'string' ? p.lastSyncAt : '',
@@ -513,7 +711,7 @@
             lastSyncMode: (p.lastSyncMode === 'incremental' || p.lastSyncMode === 'full') ? p.lastSyncMode : '',
             lastSyncFromDate: typeof p.lastSyncFromDate === 'string' ? p.lastSyncFromDate : ''
           };
-          if (activeLoans.length !== rawLoans.length || p.version !== 3 || !p.cardAliases || aliasesMigrated || cardsMigrated) {
+          if (activeLoans.length !== rawLoans.length || p.version !== 3 || !p.cardAliases || !p.cardCycles || !p.loanOverrides || aliasesMigrated || cardsMigrated) {
             try { localStorage.setItem(OF_DATA_KEY, JSON.stringify(nextState)); } catch (e2) {}
           }
           return nextState;
@@ -525,8 +723,10 @@
       accounts: [],
       creditCards: [],
       cardAliases: {},
+      cardCycles: {},
       investments: [],
       loans: [],
+      loanOverrides: {},
       importedIds: {},
       importCreditCards: true,
       lastSyncAt: '',
@@ -812,6 +1012,8 @@
     const isCreditBillPayment =
       /(pag(amento|to|\.)?|pgto\.?|deb(ito|\.)?\s*aut(omatico|\.)?)\s*(de\s*|da\s*|do\s*)?(fatura|cartao)/.test(text) ||
       /fatura\s*(do\s*|de\s*|da\s*)?(cartao|credito|nubank|itau|itaucard|ourocard|credicard|bradescard|bradesco|santander|inter|c6|xp|btg|rico|mercado\s*pago|porto|amazon|picpay|bb|caixa|sicredi|sicoob|pan|neon|will|mastercard|visa|elo|amex|hipercard|digio|renner|riachuelo|atacadao|carrefour)/.test(text) ||
+      /\b(pix|ted|doc|boleto|transf(?:erencia)?|pag(?:amento|to)?|pgto)\b.*\b(porto\s*(?:seguro|bank)?|nubank|nu\s*pagamentos|itau(?:card)?|mercado\s*pago)\b.*\bcartao\b/.test(text) ||
+      /\b(pix|ted|doc|boleto|transf(?:erencia)?|pag(?:amento|to)?|pgto)\b.*\bcartao\b.*\b(porto\s*(?:seguro|bank)?|nubank|nu\s*pagamentos|itau(?:card)?|mercado\s*pago)\b/.test(text) ||
       /cartao\s*de\s*credito/.test(text) ||
       /\b(itaucard|ourocard|credicard|bradescard)\b/.test(text) ||
       (/^fatura\b/.test(text) && !/\b(energia|enel|cpfl|cemig|light|copel|agua|sabesp|internet|vivo|claro|tim|gas|comgas|telefone|celular)\b/.test(text));
@@ -1297,6 +1499,15 @@
     const balanceCloseDate = parseFlexibleDate(creditData.balanceCloseDate || acc.balanceCloseDate) || '';
     const balanceDueDate = parseFlexibleDate(creditData.balanceDueDate || acc.balanceDueDate) || '';
     const level = decodeHtmlEntities(creditData.level || creditData.brand || acc.level || '').slice(0, 28);
+    const cycleEntry = (ofState && ofState.cardCycles && brand && ofState.cardCycles[brand]) ? ofState.cardCycles[brand] : null;
+    const apiClosingDay = extractDayFromIso(balanceCloseDate);
+    const apiDueDay = extractDayFromIso(balanceDueDate);
+    const closingDay = (cycleEntry && cycleEntry.manualClosing && sanitizeCycleDay(cycleEntry.closingDay))
+      ? sanitizeCycleDay(cycleEntry.closingDay)
+      : (apiClosingDay || (cycleEntry ? sanitizeCycleDay(cycleEntry.closingDay) : null));
+    const dueDay = (cycleEntry && cycleEntry.manualDue && sanitizeCycleDay(cycleEntry.dueDay))
+      ? sanitizeCycleDay(cycleEntry.dueDay)
+      : (apiDueDay || (cycleEntry ? sanitizeCycleDay(cycleEntry.dueDay) : null));
 
     return {
       id: id,
@@ -1312,6 +1523,12 @@
       availableCreditLimit: availableCreditLimit !== null ? round2(Math.max(0, availableCreditLimit)) : null,
       balanceCloseDate: balanceCloseDate,
       balanceDueDate: balanceDueDate,
+      apiClosingDay: apiClosingDay,
+      apiDueDay: apiDueDay,
+      closingDay: closingDay,
+      dueDay: dueDay,
+      bills: [],
+      billsUpdatedAt: '',
       txCount: Math.max(0, parseInt(txCount, 10) || 0),
       updatedAt: new Date().toISOString()
     };
@@ -1402,6 +1619,358 @@
     };
   }
 
+  function calcMedian(nums) {
+    const arr = (Array.isArray(nums) ? nums : []).filter(function (v) { return isFinite(v); }).slice().sort(function (a, b) { return a - b; });
+    if (!arr.length) return 0;
+    const mid = Math.floor(arr.length / 2);
+    return arr.length % 2 === 1 ? round2(arr[mid]) : round2((arr[mid - 1] + arr[mid]) / 2);
+  }
+
+  function parseLoanBalloonPayments(loan, todayStr) {
+    const today = todayStr || getTodayStr();
+    const instObj = (loan && loan.installments && typeof loan.installments === 'object') ? loan.installments : {};
+    const rawBalloons = Array.isArray(instObj.balloonPayments)
+      ? instObj.balloonPayments
+      : (Array.isArray(loan && loan.balloonPayments) ? loan.balloonPayments : []);
+    const allFuture = rawBalloons
+      .map(function (bp) {
+        if (!bp || typeof bp !== 'object') return null;
+        const due = parseFlexibleDate(bp.dueDate);
+        const amtRaw = (bp.amount && typeof bp.amount === 'object')
+          ? (bp.amount.value !== undefined && bp.amount.value !== null ? bp.amount.value : bp.amount.amount)
+          : bp.amount;
+        const amtParsed = parseFlexibleNumber(amtRaw);
+        const amt = amtParsed !== null ? Math.abs(amtParsed) : null;
+        if (!due || due < today || amt === null || amt <= 0.005) return null;
+        return { dueDate: due, amount: round2(amt) };
+      })
+      .filter(Boolean)
+      .sort(function (a, b) { return a.dueDate < b.dueDate ? -1 : (a.dueDate > b.dueDate ? 1 : 0); });
+    const futureSum = round2(allFuture.reduce(function (acc, b) { return acc + b.amount; }, 0));
+    return {
+      list: allFuture.slice(0, 12),
+      futureSum: futureSum
+    };
+  }
+
+  function convertContractRemainingToMonthly(rawNum, typeContractRemaining) {
+    const n = parseRawFloat(rawNum);
+    if (n === null || !isFinite(n) || n < 0) return null;
+    if (n === 0) return 0;
+    const unit = stripAccents(String(typeContractRemaining || '')).trim().toUpperCase();
+    if (unit === 'YEAR' || unit === 'YEARS' || unit === 'ANO' || unit === 'ANOS') {
+      return Math.max(1, Math.round(n * 12));
+    }
+    if (unit === 'DAY' || unit === 'DAYS' || unit === 'DIA' || unit === 'DIAS') {
+      return Math.max(1, Math.round(n / 30));
+    }
+    if (unit === 'WEEK' || unit === 'WEEKS' || unit === 'SEMANA' || unit === 'SEMANAS') {
+      return Math.max(1, Math.round(n / 4.33));
+    }
+    return Math.max(0, Math.round(n));
+  }
+
+  function resolveLoanRemainingInstallments(loan) {
+    const instObj = (loan && loan.installments && typeof loan.installments === 'object') ? loan.installments : {};
+    let totalInstallments = Math.max(0, parseInt(
+      instObj.totalNumberOfInstallments != null ? instObj.totalNumberOfInstallments : (loan && loan.totalInstallments),
+      10
+    ) || 0);
+    const hasPaid = isNumericValue(instObj.paidInstallments) || isNumericValue(loan && loan.paidInstallments);
+    const paidInstallments = Math.max(0, parseInt(
+      instObj.paidInstallments != null ? instObj.paidInstallments : (loan && loan.paidInstallments),
+      10
+    ) || 0);
+    const pastDueInstallments = Math.max(0, parseInt(
+      instObj.pastDueInstallments != null ? instObj.pastDueInstallments : (loan && loan.pastDueInstallments),
+      10
+    ) || 0);
+
+    // NUNCA usar instObj.dueInstallments como divisor de parcelas restantes nem em hasExplicitRemaining!
+    const hasContractRemaining = isNumericValue(instObj.contractRemainingNumber);
+    const hasLoanRemaining = isNumericValue(loan && loan.remainingInstallments);
+    const hasTotalAndPaid = totalInstallments > 0 && hasPaid;
+    const hasExplicitRemaining = hasTotalAndPaid || hasContractRemaining || hasLoanRemaining;
+
+    let remainingInstallments = null;
+    if (hasTotalAndPaid) {
+      remainingInstallments = Math.max(0, totalInstallments - paidInstallments);
+    } else if (hasContractRemaining) {
+      remainingInstallments = convertContractRemainingToMonthly(
+        instObj.contractRemainingNumber,
+        instObj.typeContractRemaining || (loan && loan.typeContractRemaining)
+      );
+    } else if (hasLoanRemaining) {
+      remainingInstallments = Math.max(0, parseInt(loan.remainingInstallments, 10) || 0);
+    } else if (totalInstallments > 0) {
+      remainingInstallments = Math.max(0, totalInstallments - paidInstallments);
+    }
+
+    remainingInstallments = Math.max(0, remainingInstallments != null && isFinite(remainingInstallments) ? remainingInstallments : 0);
+    if (totalInstallments === 0 && (paidInstallments > 0 || remainingInstallments > 0)) {
+      totalInstallments = paidInstallments + remainingInstallments;
+    }
+
+    return {
+      totalInstallments: totalInstallments,
+      paidInstallments: paidInstallments,
+      pastDueInstallments: pastDueInstallments,
+      remainingInstallments: remainingInstallments,
+      hasExplicitRemaining: hasExplicitRemaining
+    };
+  }
+
+  function extractLoanEffectiveMonthlyRate(loan) {
+    if (!loan || !Array.isArray(loan.interestRates) || !loan.interestRates.length) return null;
+    for (let i = 0; i < loan.interestRates.length; i++) {
+      const ir = loan.interestRates[i];
+      if (!ir || typeof ir !== 'object') continue;
+      const rawRate = parseRawFloat(ir.preFixedRate != null ? ir.preFixedRate : ir.rate);
+      if (rawRate === null || rawRate <= 0) continue;
+      const period = stripAccents(String(ir.ratePeriodicity || ir.periodicity || ir.calculation || '')).trim().toUpperCase();
+      const isMonthlyPeriod = /^(AM|MONTH|MONTHLY|MENSAL|MENSALMENTE)$/.test(period);
+      // Alinhado à heurística de CET: em taxas anuais, decimais < 2 (ex.: 1.45 = 145% a.a.) não são divididos por 100
+      const rateDec = isMonthlyPeriod
+        ? (rawRate > 1 ? (rawRate / 100) : rawRate)
+        : (rawRate >= 2 ? (rawRate / 100) : rawRate);
+      let rMonthly = null;
+      if (isMonthlyPeriod) {
+        rMonthly = rateDec;
+      } else {
+        rMonthly = Math.pow(1 + rateDec, 1 / 12) - 1;
+      }
+      if (isFinite(rMonthly) && rMonthly > 0.0001 && rMonthly < 0.25) {
+        return rMonthly;
+      }
+    }
+    return null;
+  }
+
+  function extractCleanLoanReleases(loan) {
+    const payObj = (loan && loan.payments && typeof loan.payments === 'object') ? loan.payments : {};
+    const releases = Array.isArray(payObj.releases) ? payObj.releases : [];
+    if (!releases.length) return [];
+
+    const seenPaymentIds = new Set();
+    const seenCompositeKeys = new Set();
+    const cleaned = [];
+
+    releases.forEach(function (rel) {
+      if (!rel || typeof rel !== 'object') return;
+      // Regra estrita: descartar qualquer release com isOverParcelPayment === true (NUNCA usar como fallback!)
+      if (rel.isOverParcelPayment === true || String(rel.isOverParcelPayment || '').trim().toLowerCase() === 'true') {
+        return;
+      }
+      const amtParsed = parseFlexibleNumber(rel.paidAmount != null ? rel.paidAmount : rel.amount);
+      const paidAmt = amtParsed !== null ? round2(Math.abs(amtParsed)) : null;
+      if (paidAmt === null || paidAmt <= 0.005) return;
+
+      const paidDate = parseFlexibleDate(rel.paidDate || rel.date) || '';
+      const instId = String(rel.installmentId != null ? rel.installmentId : '').trim();
+      const payId = String(rel.paymentId != null ? rel.paymentId : '').trim();
+
+      if (payId) {
+        if (seenPaymentIds.has(payId)) return;
+        seenPaymentIds.add(payId);
+      }
+      const compKey = instId + '|' + paidDate + '|' + paidAmt.toFixed(2) + '|0';
+      if (seenCompositeKeys.has(compKey)) return;
+      seenCompositeKeys.add(compKey);
+
+      let extraOver = 0;
+      const op = (rel.overParcel && typeof rel.overParcel === 'object') ? rel.overParcel : null;
+      if (op) {
+        if (Array.isArray(op.fees)) {
+          op.fees.forEach(function (f) {
+            if (!f || typeof f !== 'object') return;
+            const fv = parseFlexibleNumber(f.feeAmount != null ? f.feeAmount : (f.amount != null ? f.amount : f.value));
+            if (fv !== null && Math.abs(fv) > 0.005) extraOver = round2(extraOver + Math.abs(fv));
+          });
+        }
+        if (Array.isArray(op.charges)) {
+          op.charges.forEach(function (ch) {
+            if (!ch || typeof ch !== 'object') return;
+            const cv = parseFlexibleNumber(ch.chargeAmount != null ? ch.chargeAmount : (ch.amount != null ? ch.amount : ch.value));
+            if (cv !== null && Math.abs(cv) > 0.005) extraOver = round2(extraOver + Math.abs(cv));
+          });
+        }
+      }
+
+      const cleanAmt = round2(paidAmt - extraOver);
+      if (cleanAmt <= 0.005) return;
+
+      cleaned.push({
+        installmentId: instId,
+        paidDate: paidDate,
+        amount: cleanAmt,
+        rawPaid: paidAmt
+      });
+    });
+
+    if (!cleaned.length) return [];
+
+    // Agrupar por installmentId quando presente
+    const byInstId = new Map();
+    const ungrouped = [];
+    cleaned.forEach(function (item) {
+      if (item.installmentId) {
+        if (!byInstId.has(item.installmentId)) byInstId.set(item.installmentId, []);
+        byInstId.get(item.installmentId).push(item);
+      } else {
+        ungrouped.push({ paidDate: item.paidDate, amount: item.amount });
+      }
+    });
+
+    const singleVals = ungrouped.map(function (u) { return u.amount; });
+    byInstId.forEach(function (entries) {
+      if (entries.length === 1) singleVals.push(entries[0].amount);
+    });
+    const refMedian = singleVals.length >= 1 ? calcMedian(singleVals) : null;
+
+    const consolidated = ungrouped.slice();
+    byInstId.forEach(function (entries) {
+      if (entries.length === 1) {
+        consolidated.push({ paidDate: entries[0].paidDate, amount: entries[0].amount });
+        return;
+      }
+      // Remover entradas com mesmo valor e mesma data que possam ter sobrevivido com payId diferente
+      const uniq = [];
+      const seenAmtDate = new Set();
+      entries.forEach(function (e) {
+        const k = e.paidDate + '|' + e.amount.toFixed(2);
+        if (!seenAmtDate.has(k)) {
+          seenAmtDate.add(k);
+          uniq.push(e);
+        }
+      });
+      if (uniq.length === 1) {
+        consolidated.push({ paidDate: uniq[0].paidDate, amount: uniq[0].amount });
+        return;
+      }
+      const latestDate = uniq.map(function (e) { return e.paidDate; }).sort().reverse()[0] || '';
+      const sumAmt = round2(uniq.reduce(function (acc, e) { return acc + e.amount; }, 0));
+      const maxEntry = uniq.reduce(function (best, e) { return e.amount > best.amount ? e : best; }, uniq[0]);
+
+      if (refMedian !== null && refMedian > 0.005) {
+        if (sumAmt <= refMedian * 1.5 && Math.abs(sumAmt - refMedian) < Math.abs(maxEntry.amount - refMedian)) {
+          consolidated.push({ paidDate: latestDate, amount: sumAmt });
+        } else {
+          // Escolher o componente regular mais próximo da mediana de referência (evita somar duplicata/encargo)
+          const closest = uniq.reduce(function (best, e) {
+            return Math.abs(e.amount - refMedian) < Math.abs(best.amount - refMedian) ? e : best;
+          }, uniq[0]);
+          consolidated.push({ paidDate: latestDate, amount: closest.amount });
+        }
+      } else {
+        // Sem referência externa: se parecem duas entradas duplicadas de valor quase igual (<= 15%), mantém a mais recente
+        const sortedByDate = uniq.slice().sort(function (a, b) { return a.paidDate > b.paidDate ? -1 : (a.paidDate < b.paidDate ? 1 : 0); });
+        if (sortedByDate.length === 2) {
+          const mx = Math.max(sortedByDate[0].amount, sortedByDate[1].amount);
+          const diffRatio = mx > 0 ? Math.abs(sortedByDate[0].amount - sortedByDate[1].amount) / mx : 0;
+          if (diffRatio <= 0.15) {
+            consolidated.push({ paidDate: latestDate, amount: sortedByDate[0].amount });
+            return;
+          }
+        }
+        consolidated.push({ paidDate: latestDate, amount: sumAmt });
+      }
+    });
+
+    consolidated.sort(function (a, b) {
+      if (a.paidDate !== b.paidDate) return a.paidDate > b.paidDate ? -1 : 1;
+      return 0;
+    });
+
+    return consolidated;
+  }
+
+  function resolveLoanInstallmentAmount(loan, manualOverride) {
+    const cleanParcels = extractCleanLoanReleases(loan);
+    const lastReleaseDate = cleanParcels.length ? cleanParcels[0].paidDate : '';
+
+    // Prioridade 1 — Override manual
+    const ovParsed = parseFlexibleNumber(manualOverride);
+    if (ovParsed !== null && ovParsed > 0.005) {
+      return {
+        amount: round2(Math.abs(ovParsed)),
+        source: 'manual',
+        sourceLabel: 'Manual',
+        lastReleaseDate: lastReleaseDate
+      };
+    }
+
+    const amortType = stripAccents(String((loan && loan.amortizationScheduled) || '')).trim().toUpperCase();
+
+    // Prioridade 2 — payments.releases[] limpos
+    if (cleanParcels.length > 0) {
+      let pool = cleanParcels;
+      if (cleanParcels.length >= 3) {
+        const medAll = calcMedian(cleanParcels.map(function (p) { return p.amount; }));
+        if (medAll > 0.005) {
+          const nonOutliers = cleanParcels.filter(function (p) {
+            return p.amount <= medAll * 1.35 && p.amount >= medAll * 0.5;
+          });
+          if (nonOutliers.length > 0) pool = nonOutliers;
+        }
+      }
+      let chosenAmt = 0;
+      if (amortType === 'SAC') {
+        chosenAmt = round2(pool[0].amount);
+      } else {
+        const recent6 = pool.slice(0, 6);
+        chosenAmt = calcMedian(recent6.map(function (p) { return p.amount; }));
+      }
+      if (chosenAmt > 0.005) {
+        return {
+          amount: chosenAmt,
+          source: 'releases',
+          sourceLabel: 'Real / releases',
+          lastReleaseDate: lastReleaseDate
+        };
+      }
+    }
+
+    // Prioridade 3 — Fallback estimado (~ Estimado)
+    const today = getTodayStr();
+    const remInfo = resolveLoanRemainingInstallments(loan);
+    const payObj = (loan && loan.payments && typeof loan.payments === 'object') ? loan.payments : {};
+    const rawOutBal = payObj.contractOutstandingBalance != null
+      ? payObj.contractOutstandingBalance
+      : (loan && loan.outstandingBalance != null ? loan.outstandingBalance : (loan && loan.balance));
+    const parsedOutBal = parseFlexibleNumber(rawOutBal);
+    const outstandingBalance = round2(parsedOutBal !== null ? Math.abs(parsedOutBal) : 0);
+    const parsedContractAmt = parseFlexibleNumber(loan && loan.contractAmount);
+    const contractAmount = round2(parsedContractAmt !== null ? Math.abs(parsedContractAmt) : 0);
+    const balloons = parseLoanBalloonPayments(loan, today);
+
+    const principalBase = round2(Math.max(0, outstandingBalance - balloons.futureSum));
+    let estAmt = 0;
+
+    if (principalBase > 0.005 && remInfo.remainingInstallments > 0) {
+      const rMonthly = extractLoanEffectiveMonthlyRate(loan);
+      if (rMonthly !== null) {
+        if (amortType === 'SAC') {
+          estAmt = round2((principalBase / remInfo.remainingInstallments) + (principalBase * rMonthly));
+        } else {
+          const factor = Math.pow(1 + rMonthly, remInfo.remainingInstallments);
+          const denom = factor - 1;
+          estAmt = denom > 0 ? round2(principalBase * ((rMonthly * factor) / denom)) : round2(principalBase / remInfo.remainingInstallments);
+        }
+      } else {
+        estAmt = round2(principalBase / remInfo.remainingInstallments);
+      }
+    } else if (contractAmount > 0.005 && remInfo.totalInstallments > 0) {
+      estAmt = round2(contractAmount / remInfo.totalInstallments);
+    }
+
+    return {
+      amount: round2(estAmt),
+      source: 'estimated',
+      sourceLabel: '~ Estimado',
+      lastReleaseDate: lastReleaseDate
+    };
+  }
+
   function normalizePluggyLoan(loan, fallbackInstitution, source) {
     if (!loan || typeof loan !== 'object') return null;
 
@@ -1413,38 +1982,12 @@
     const instObj = (loan.installments && typeof loan.installments === 'object') ? loan.installments : {};
     const payObj = (loan.payments && typeof loan.payments === 'object') ? loan.payments : {};
 
-    let totalInstallments = Math.max(0, parseInt(
-      instObj.totalNumberOfInstallments != null ? instObj.totalNumberOfInstallments : loan.totalInstallments,
-      10
-    ) || 0);
-    const paidInstallments = Math.max(0, parseInt(
-      instObj.paidInstallments != null ? instObj.paidInstallments : loan.paidInstallments,
-      10
-    ) || 0);
-    const pastDueInstallments = Math.max(0, parseInt(
-      instObj.pastDueInstallments != null ? instObj.pastDueInstallments : loan.pastDueInstallments,
-      10
-    ) || 0);
-
-    const hasExplicitRemaining =
-      isNumericValue(instObj.contractRemainingNumber) ||
-      isNumericValue(instObj.dueInstallments) ||
-      isNumericValue(loan.remainingInstallments);
-
-    let remainingInstallments = null;
-    if (isNumericValue(instObj.contractRemainingNumber)) {
-      remainingInstallments = parseInt(instObj.contractRemainingNumber, 10);
-    } else if (isNumericValue(instObj.dueInstallments)) {
-      remainingInstallments = parseInt(instObj.dueInstallments, 10);
-    } else if (isNumericValue(loan.remainingInstallments)) {
-      remainingInstallments = parseInt(loan.remainingInstallments, 10);
-    } else if (totalInstallments > 0) {
-      remainingInstallments = Math.max(0, totalInstallments - paidInstallments);
-    }
-    remainingInstallments = Math.max(0, remainingInstallments != null && isFinite(remainingInstallments) ? remainingInstallments : 0);
-    if (totalInstallments === 0 && (paidInstallments > 0 || remainingInstallments > 0)) {
-      totalInstallments = paidInstallments + remainingInstallments;
-    }
+    const remInfo = resolveLoanRemainingInstallments(loan);
+    const totalInstallments = remInfo.totalInstallments;
+    const paidInstallments = remInfo.paidInstallments;
+    const pastDueInstallments = remInfo.pastDueInstallments;
+    const remainingInstallments = remInfo.remainingInstallments;
+    const hasExplicitRemaining = remInfo.hasExplicitRemaining;
 
     const rawOutBal = payObj.contractOutstandingBalance != null
       ? payObj.contractOutstandingBalance
@@ -1469,42 +2012,35 @@
     const parsedContractAmt = parseFlexibleNumber(loan.contractAmount);
     const contractAmount = round2(parsedContractAmt !== null ? Math.abs(parsedContractAmt) : 0);
 
-    // Calcular valor da parcela: último pagamento regular em payments.releases -> fallback outstandingBalance / remaining -> contractAmount / total
-    let installmentAmount = 0;
-    let lastReleaseDate = '';
-    const releases = Array.isArray(payObj.releases) ? payObj.releases : [];
-    if (releases.length) {
-      const validReleases = releases
-        .map(function (rel) {
-          if (!rel || typeof rel !== 'object') return null;
-          const amtParsed = parseFlexibleNumber(rel.paidAmount != null ? rel.paidAmount : rel.amount);
-          const amt = amtParsed !== null ? Math.abs(amtParsed) : null;
-          if (amt === null || amt <= 0.005) return null;
-          return {
-            amount: round2(amt),
-            paidDate: parseFlexibleDate(rel.paidDate || rel.date) || '',
-            isOverParcel: Boolean(rel.isOverParcelPayment)
-          };
-        })
-        .filter(Boolean);
+    // Identificação determinística antes de resolver parcela (permite aplicar manualInstallmentOverride salvo)
+    const institution = decodeHtmlEntities(
+      (loan.institution && typeof loan.institution === 'object' ? loan.institution.name : '') ||
+      fallbackInstitution ||
+      'Instituição'
+    ).slice(0, 42);
+    const name = decodeHtmlEntities(loan.productName || loan.type || 'Empréstimo').slice(0, 64);
+    const contractMask = maskAccountNumber(loan.contractNumber);
 
-      validReleases.sort(function (a, b) {
-        if (a.paidDate !== b.paidDate) return a.paidDate > b.paidDate ? -1 : 1;
-        return 0;
-      });
+    const src = sanitizeIdPart(source || 'pluggy').toLowerCase() || 'pluggy';
+    const rawKey = loan.id
+      ? String(loan.id)
+      : (institution + '|' + name + '|' + (loan.contractDate || '') + '|' + contractMask);
+    const h = hashStr(rawKey).slice(0, 14);
+    const id = 'loan_' + h;
+    const ruleId = 'of_loan_' + h;
 
-      const regular = validReleases.find(function (r) { return !r.isOverParcel; }) || validReleases[0];
-      if (regular) {
-        installmentAmount = regular.amount;
-        lastReleaseDate = regular.paidDate;
-      }
-    }
-    if (installmentAmount <= 0.005 && outstandingBalance > 0.005 && remainingInstallments > 0) {
-      installmentAmount = round2(outstandingBalance / remainingInstallments);
-    }
-    if (installmentAmount <= 0.005 && contractAmount > 0.005 && totalInstallments > 0) {
-      installmentAmount = round2(contractAmount / totalInstallments);
-    }
+    // Parcelas balão futuras (parseadas ANTES do cálculo de parcela)
+    const parsedBalloons = parseLoanBalloonPayments(loan, today);
+    const balloonPayments = parsedBalloons.list;
+
+    // Calcular parcela automática e aplicar override manual se existir
+    const autoInst = resolveLoanInstallmentAmount(loan, null);
+    const savedOverride = (ofState && ofState.loanOverrides && ofState.loanOverrides[id])
+      ? ofState.loanOverrides[id].installmentAmount
+      : null;
+    const resolvedInst = savedOverride ? resolveLoanInstallmentAmount(loan, savedOverride) : autoInst;
+    const installmentAmount = resolvedInst.amount;
+    const lastReleaseDate = resolvedInst.lastReleaseDate || autoInst.lastReleaseDate || '';
 
     // Próximo vencimento: sempre válido e >= hoje (cálculo O(1) preservando dia âncora 30/31)
     let nextDueDate = parseFlexibleDate(loan.nextDueDate || instObj.nextDueDate);
@@ -1549,38 +2085,6 @@
       cetAnnual = rawCet < 2 ? round2(rawCet * 100) : round2(rawCet);
     }
 
-    // Parcelas balão futuras (máx 12)
-    const rawBalloons = Array.isArray(instObj.balloonPayments) ? instObj.balloonPayments : [];
-    const balloonPayments = rawBalloons
-      .map(function (bp) {
-        if (!bp || typeof bp !== 'object') return null;
-        const due = parseFlexibleDate(bp.dueDate);
-        const amtRaw = bp.amount && typeof bp.amount === 'object' ? bp.amount.amount : bp.amount;
-        const amtParsed = parseFlexibleNumber(amtRaw);
-        const amt = amtParsed !== null ? Math.abs(amtParsed) : null;
-        if (!due || due < today || amt === null || amt <= 0.005) return null;
-        return { dueDate: due, amount: round2(amt) };
-      })
-      .filter(Boolean)
-      .sort(function (a, b) { return a.dueDate < b.dueDate ? -1 : (a.dueDate > b.dueDate ? 1 : 0); })
-      .slice(0, 12);
-
-    const institution = decodeHtmlEntities(
-      (loan.institution && typeof loan.institution === 'object' ? loan.institution.name : '') ||
-      fallbackInstitution ||
-      'Instituição'
-    ).slice(0, 42);
-    const name = decodeHtmlEntities(loan.productName || loan.type || 'Empréstimo').slice(0, 64);
-    const contractMask = maskAccountNumber(loan.contractNumber);
-
-    const src = sanitizeIdPart(source || 'pluggy').toLowerCase() || 'pluggy';
-    const rawKey = loan.id
-      ? String(loan.id)
-      : (institution + '|' + name + '|' + (loan.contractDate || '') + '|' + contractMask);
-    const h = hashStr(rawKey).slice(0, 14);
-    const id = 'loan_' + h;
-    const ruleId = 'of_loan_' + h;
-
     return {
       id: id,
       ruleId: ruleId,
@@ -1588,10 +2092,16 @@
       institution: institution,
       name: name,
       type: decodeHtmlEntities(loan.type || '').slice(0, 32),
+      amortizationScheduled: decodeHtmlEntities(loan.amortizationScheduled || '').slice(0, 32),
       contractMask: contractMask,
       contractAmount: contractAmount,
       outstandingBalance: outstandingBalance,
       installmentAmount: round2(installmentAmount),
+      installmentSource: resolvedInst.source,
+      installmentSourceLabel: resolvedInst.sourceLabel,
+      autoInstallmentAmount: round2(autoInst.amount),
+      autoInstallmentSource: autoInst.source,
+      autoInstallmentSourceLabel: autoInst.sourceLabel,
       totalInstallments: totalInstallments,
       paidInstallments: paidInstallments,
       remainingInstallments: remainingInstallments,
@@ -2480,6 +2990,17 @@
         if (linkedCard) linkedCard.txCount++;
         const inst = extractInstallmentInfo(tx);
         const rawCat = decodeHtmlEntities(tx.category || tx.categoria || '').slice(0, 48);
+        const ccm = (tx.creditCardMetadata && typeof tx.creditCardMetadata === 'object') ? tx.creditCardMetadata : {};
+        const rawForecast = String(ccm.billForecastDate || '').trim();
+        let billForecastDate = '';
+        if (/^\d{4}-\d{2}$/.test(rawForecast)) {
+          billForecastDate = rawForecast;
+        } else {
+          const parsedFc = parseFlexibleDate(rawForecast);
+          if (parsedFc) billForecastDate = parsedFc.slice(0, 7);
+        }
+        const billPostDate = parseFlexibleDate(ccm.billPostDate) || '';
+        const billId = String(ccm.billId || '').trim();
 
         rawCardTxs.push({
           date: dateIso,
@@ -2492,7 +3013,10 @@
           bank: txBank,
           parcelaAtual: inst.parcelaAtual,
           parcelaTotal: inst.parcelaTotal,
-          isPending: isPending
+          isPending: isPending,
+          billId: billId,
+          billForecastDate: billForecastDate,
+          billPostDate: billPostDate
         });
         return;
       }
@@ -2669,6 +3193,8 @@
     return (
       /(pag(amento|to|\.)?|pgto\.?|deb(ito|\.)?\s*aut(omatico|\.)?)\s*(de\s*|da\s*|do\s*)?(fatura|cartao)/.test(text) ||
       /fatura\s*(do\s*|de\s*|da\s*)?(cartao|credito|nubank|itau|itaucard|ourocard|credicard|bradescard|bradesco|santander|inter|c6|xp|btg|rico|mercado\s*pago|porto|amazon|picpay|bb|caixa|sicredi|sicoob|pan|neon|will|mastercard|visa|elo|amex|hipercard|digio|renner|riachuelo|atacadao|carrefour)/.test(text) ||
+      /\b(pix|ted|doc|boleto|transf(?:erencia)?|pag(?:amento|to)?|pgto)\b.*\b(porto\s*(?:seguro|bank)?|nubank|nu\s*pagamentos|itau(?:card)?|mercado\s*pago)\b.*\bcartao\b/.test(text) ||
+      /\b(pix|ted|doc|boleto|transf(?:erencia)?|pag(?:amento|to)?|pgto)\b.*\bcartao\b.*\b(porto\s*(?:seguro|bank)?|nubank|nu\s*pagamentos|itau(?:card)?|mercado\s*pago)\b/.test(text) ||
       /cartao\s*de\s*credito/.test(text) ||
       /\b(itaucard|ourocard|credicard|bradescard)\b/.test(text) ||
       /^fatura\b/.test(text)
@@ -3165,6 +3691,9 @@
         parcelaAtual: pCur,
         parcelaTotal: pTot,
         isPending: isPending,
+        billId: String(tx.billId || '').trim(),
+        billForecastDate: /^\d{4}-\d{2}$/.test(String(tx.billForecastDate || '').trim()) ? String(tx.billForecastDate).trim() : '',
+        billPostDate: parseFlexibleDate(tx.billPostDate) || '',
         status: isPending ? 'previsto' : 'efetivado',
         inRulesById: inRulesById,
         matchedRuleId: matchedRuleId,
@@ -3203,8 +3732,9 @@
       ' * 4. Copie a URL https://seu-worker.workers.dev e cole no Controle Vida.',
       ' */',
       'const PLUGGY_API = "https://api.pluggy.ai";',
-      'const EXACT_PATHS = ["/auth", "/accounts", "/transactions", "/v2/transactions", "/investments", "/loans"];',
+      'const EXACT_PATHS = ["/auth", "/accounts", "/transactions", "/v2/transactions", "/bills", "/investments", "/loans"];',
       'const ITEM_ROUTE_RE = /^\\/items\\/[a-zA-Z0-9_-]{8,64}$/;',
+      'const BILL_ROUTE_RE = /^\\/bills\\/[a-zA-Z0-9_-]{8,64}$/;',
       'const BAD_PATH_RE = /\\.\\.|\\/\\/|\\\\|%2e|%2f|%5c|%25/i;',
       'const VALID_PATH_RE = /^\\/[a-zA-Z0-9/_-]+$/;',
       '',
@@ -3267,7 +3797,7 @@
       '    const rawPath = url.pathname;',
       '    const path = rawPath.replace(/\\/+$/, "") || "/";',
       '    const hasBadChars = BAD_PATH_RE.test(rawUrlPath) || BAD_PATH_RE.test(rawPath) || !VALID_PATH_RE.test(rawUrlPath) || !VALID_PATH_RE.test(rawPath);',
-      '    const isAllowed = !hasBadChars && (EXACT_PATHS.includes(path) || ITEM_ROUTE_RE.test(path));',
+      '    const isAllowed = !hasBadChars && (EXACT_PATHS.includes(path) || ITEM_ROUTE_RE.test(path) || BILL_ROUTE_RE.test(path));',
       '    if (!isAllowed) {',
       '      return new Response(JSON.stringify({ error: "Rota não permitida" }), {',
       '        status: 403,',
@@ -3524,6 +4054,39 @@
         return txList;
       }
 
+      async function fetchPluggyAccountBills(accountId) {
+        const billsList = [];
+        try {
+          let billPage = 1;
+          let billTotalPages = 1;
+          while (billPage <= billTotalPages && billPage <= 5) {
+            const billUrl = baseUrl + '/bills?accountId=' + encodeURIComponent(accountId) + '&page=' + billPage + '&pageSize=500';
+            const billRes = await fetch(billUrl, {
+              method: 'GET',
+              headers: buildPluggyHeaders({ 'X-API-KEY': apiKey })
+            });
+            if (!billRes.ok) {
+              if (billRes.status === 403) {
+                try {
+                  const errBody = await billRes.text();
+                  if (/Rota\s+n[aã]o\s+permitida/i.test(errBody)) workerNeedsUpdate = true;
+                } catch (e2) {}
+              }
+              break;
+            }
+            const billJson = await billRes.json();
+            const pageResults = Array.isArray(billJson && billJson.results) ? billJson.results : [];
+            pageResults.forEach(function (bRaw) {
+              const normBill = normalizePluggyBill(bRaw);
+              if (normBill) billsList.push(normBill);
+            });
+            billTotalPages = Math.max(1, Number(billJson && billJson.totalPages) || 1);
+            billPage++;
+          }
+        } catch (e) {}
+        return mergeCreditCardBills([], billsList);
+      }
+
       for (let i = 0; i < cfg.itemIds.length; i++) {
         const itemId = cfg.itemIds[i];
         let itemLabel = 'Item ' + itemId.slice(0, 8);
@@ -3590,6 +4153,54 @@
               }
               const cardName = ccPreviewNorm ? ccPreviewNorm.cardName : buildFriendlyCardName(acc, effectiveIssuer);
               const cardBank = ccPreviewNorm ? ccPreviewNorm.bank : resolveEffectiveBankName(acc, effectiveIssuer, cardName);
+
+              // Buscar faturas /bills SOMENTE para cartões não-Porto (após as duas barreiras Porto acima)
+              // Throttle leve (12h) no modo incremental quando já há bills recentes em cache (protege limite operacional BC)
+              const existingTrackedCard = ccPreviewNorm
+                ? ((ofState.creditCards || []).find(function (existing) {
+                    if (!existing) return false;
+                    if (existing.id === ccPreviewNorm.id) return true;
+                    return ccPreviewNorm.brand && ccPreviewNorm.brand !== 'default' && existing.brand === ccPreviewNorm.brand;
+                  }) || null)
+                : null;
+              const BILLS_CACHE_MS = 12 * 60 * 60 * 1000;
+              const cachedBillsTs = existingTrackedCard && existingTrackedCard.billsUpdatedAt ? Date.parse(existingTrackedCard.billsUpdatedAt) : NaN;
+              const useCachedBills = effectiveMode === 'incremental' &&
+                existingTrackedCard &&
+                Array.isArray(existingTrackedCard.bills) &&
+                existingTrackedCard.bills.length > 0 &&
+                isFinite(cachedBillsTs) &&
+                (Date.now() - cachedBillsTs) < BILLS_CACHE_MS;
+
+              const fetchedBills = useCachedBills
+                ? existingTrackedCard.bills
+                : await fetchPluggyAccountBills(acc.id);
+              if (ccPreviewNorm && fetchedBills.length) {
+                ccPreviewNorm.bills = mergeCreditCardBills(ccPreviewNorm.bills, fetchedBills);
+                ccPreviewNorm.billsUpdatedAt = useCachedBills ? existingTrackedCard.billsUpdatedAt : new Date().toISOString();
+                const latestBill = ccPreviewNorm.bills[ccPreviewNorm.bills.length - 1];
+                const latestWithClose = ccPreviewNorm.bills.slice().reverse().find(function (bl) { return Boolean(bl && bl.closeDate); });
+                const cycleOv = (ofState && ofState.cardCycles && ccPreviewNorm.brand) ? ofState.cardCycles[ccPreviewNorm.brand] : null;
+                if (!ccPreviewNorm.balanceDueDate && latestBill && latestBill.dueDate) {
+                  ccPreviewNorm.balanceDueDate = latestBill.dueDate;
+                }
+                if (!ccPreviewNorm.balanceCloseDate && latestWithClose && latestWithClose.closeDate) {
+                  ccPreviewNorm.balanceCloseDate = latestWithClose.closeDate;
+                }
+                if (!ccPreviewNorm.apiDueDay && latestBill && latestBill.dueDate) {
+                  ccPreviewNorm.apiDueDay = extractDayFromIso(latestBill.dueDate);
+                }
+                if (!ccPreviewNorm.apiClosingDay && latestWithClose && latestWithClose.closeDate) {
+                  ccPreviewNorm.apiClosingDay = extractDayFromIso(latestWithClose.closeDate);
+                }
+                if (!(cycleOv && cycleOv.manualDue && sanitizeCycleDay(cycleOv.dueDay))) {
+                  ccPreviewNorm.dueDay = ccPreviewNorm.dueDay || extractDayFromIso(latestBill && latestBill.dueDate);
+                }
+                if (!(cycleOv && cycleOv.manualClosing && sanitizeCycleDay(cycleOv.closingDay))) {
+                  ccPreviewNorm.closingDay = ccPreviewNorm.closingDay || extractDayFromIso(latestWithClose && latestWithClose.closeDate);
+                }
+              }
+
               let cardTxList = [];
               try {
                 cardTxList = await fetchPluggyAccountTransactions(acc.id, cardName);
@@ -3630,6 +4241,17 @@
 
                 const inst = extractInstallmentInfo(tx);
                 const rawCat = decodeHtmlEntities(tx.category || '').slice(0, 48);
+                const ccm = (tx.creditCardMetadata && typeof tx.creditCardMetadata === 'object') ? tx.creditCardMetadata : {};
+                const rawForecast = String(ccm.billForecastDate || '').trim();
+                let billForecastDate = '';
+                if (/^\d{4}-\d{2}$/.test(rawForecast)) {
+                  billForecastDate = rawForecast;
+                } else {
+                  const parsedFc = parseFlexibleDate(rawForecast);
+                  if (parsedFc) billForecastDate = parsedFc.slice(0, 7);
+                }
+                const billPostDate = parseFlexibleDate(ccm.billPostDate) || '';
+                const billId = String(ccm.billId || '').trim();
                 validCardTxCount++;
                 thisCardTxs.push({
                   date: dateIso,
@@ -3642,7 +4264,10 @@
                   bank: cardBank,
                   parcelaAtual: inst.parcelaAtual,
                   parcelaTotal: inst.parcelaTotal,
-                  isPending: isPending
+                  isPending: isPending,
+                  billId: billId,
+                  billForecastDate: billForecastDate,
+                  billPostDate: billPostDate
                 });
               });
 
@@ -3883,7 +4508,7 @@
         const transferCount = (commitRes.transferAdded || 0) + (commitRes.transferUpdated || 0);
         const ccCount = (commitRes.ccAdded || 0) + (commitRes.ccUpdated || 0);
         const totalNew = normalCount + transferCount + ccCount;
-        const workerHint = workerNeedsUpdate ? ' (Atualize o Cloudflare Worker para incluir Investimentos/Empréstimos.)' : '';
+        const workerHint = workerNeedsUpdate ? ' (Atualize o Cloudflare Worker para incluir Faturas /bills, Investimentos e Empréstimos.)' : '';
 
         if (!allItemsSucceeded) {
           const failDetail = failedItems.map(function (f) { return f.label + ' (' + f.reason + ')'; }).join('; ');
@@ -4287,7 +4912,14 @@
 
   function buildRuleFromLoan(loan, mode) {
     if (!loan || !loan.ruleId) return null;
-    const amt = round2(loan.installmentAmount > 0.005 ? loan.installmentAmount : loan.outstandingBalance);
+    let amt = round2(loan.installmentAmount > 0.005 ? loan.installmentAmount : 0);
+    if (amt <= 0.005 && loan.outstandingBalance > 0.005) {
+      if (loan.remainingInstallments > 1) {
+        amt = round2(loan.outstandingBalance / loan.remainingInstallments);
+      } else {
+        amt = round2(loan.outstandingBalance);
+      }
+    }
     if (amt <= 0.005) return null;
     const isInstallments = mode === 'installments' && loan.remainingInstallments > 1;
     const instCount = isInstallments ? Math.min(120, Math.max(2, Number(loan.remainingInstallments) || 2)) : 1;
@@ -4508,7 +5140,7 @@
       const workerWarnHtml = payload.workerNeedsUpdate
         ? (
           '<div class="of-notice-info is-warn">' +
-            '⚠️ Seu Cloudflare Worker retornou <strong>403 (Rota não permitida)</strong> para <code>/investments</code> ou <code>/loans</code>. Atualize o código do Worker em <strong>Configurar Meu Pluggy</strong> e faça Deploy para habilitar Investimentos e Empréstimos.' +
+            '⚠️ Seu Cloudflare Worker retornou <strong>403 (Rota não permitida)</strong> para <code>/bills</code>, <code>/investments</code> ou <code>/loans</code>. Atualize o código do Worker em <strong>Configurar Meu Pluggy</strong> e faça Deploy para habilitar Faturas (/bills), Investimentos e Empréstimos.' +
           '</div>'
         )
         : '';
@@ -4740,6 +5372,16 @@
             )
             : '<option value="next" selected>Apenas próxima parcela (1x)</option>';
 
+          const previewInstAmt = ln.installmentAmount > 0.005
+            ? ln.installmentAmount
+            : (ln.remainingInstallments > 1 && ln.outstandingBalance > 0.005
+              ? round2(ln.outstandingBalance / ln.remainingInstallments)
+              : (ln.remainingInstallments <= 1 ? ln.outstandingBalance : 0));
+          const loanSrcBadgeCls = ln.installmentSource === 'manual'
+            ? 'of-badge-purple'
+            : (ln.installmentSource === 'releases' ? 'of-badge-green' : 'of-badge-amber');
+          const loanSrcBadgeTxt = ln.installmentSourceLabel || (ln.installmentSource === 'manual' ? 'Manual' : (ln.installmentSource === 'releases' ? 'Real / releases' : '~ Estimado'));
+
           return (
             '<div class="of-loan-row' + (item.selected ? '' : ' is-muted') + '">' +
               '<input type="checkbox" class="of-tx-chk" data-loan-chk="' + idx + '"' + (item.selected ? ' checked' : '') + ' aria-label="Importar parcelas do empréstimo">' +
@@ -4748,6 +5390,7 @@
                 '<div class="of-tx-meta">' +
                   '<span>' + esc(ln.institution) + '</span>' +
                   (ln.totalInstallments > 0 ? '<span class="of-badge of-badge-muted">' + esc(ln.paidInstallments + '/' + ln.totalInstallments + ' pagas (' + pct + '%)') + '</span>' : '') +
+                  '<span class="of-badge ' + loanSrcBadgeCls + '">' + esc(loanSrcBadgeTxt) + '</span>' +
                   '<span>&bull; Próx. venc.: ' + esc(formatDateBR(ln.nextDueDate)) + '</span>' +
                   (ln.cetAnnual ? '<span>&bull; CET ' + esc(String(ln.cetAnnual).replace('.', ',')) + '% a.a.</span>' : '') +
                   (item.existsInRules ? '<span class="of-badge of-badge-green">Atualiza regra existente</span>' : '') +
@@ -4756,7 +5399,7 @@
               '<select class="of-loan-mode-sel" data-loan-mode="' + idx + '" aria-label="Modo de importação do empréstimo"' + (item.selected ? '' : ' disabled') + '>' +
                 modeOpts +
               '</select>' +
-              '<div class="of-tx-amt c-red">' + esc(formatBRL(ln.installmentAmount > 0 ? ln.installmentAmount : ln.outstandingBalance)) + '</div>' +
+              '<div class="of-tx-amt c-red">' + esc(formatBRL(previewInstAmt)) + '</div>' +
             '</div>'
           );
         }).join('');
@@ -5068,16 +5711,44 @@
       }
       if (idx >= 0) {
         const prev = ofState.creditCards[idx];
+        const cycleOv = (ofState.cardCycles && ccBrand && ofState.cardCycles[ccBrand]) ? ofState.cardCycles[ccBrand] : null;
+        const nextClosing = (cycleOv && cycleOv.manualClosing && sanitizeCycleDay(cycleOv.closingDay))
+          ? sanitizeCycleDay(cycleOv.closingDay)
+          : (sanitizeCycleDay(cc.closingDay) || sanitizeCycleDay(prev.closingDay) || null);
+        const nextDue = (cycleOv && cycleOv.manualDue && sanitizeCycleDay(cycleOv.dueDay))
+          ? sanitizeCycleDay(cycleOv.dueDay)
+          : (sanitizeCycleDay(cc.dueDay) || sanitizeCycleDay(prev.dueDay) || null);
         ofState.creditCards[idx] = {
           ...prev,
           ...cc,
           acctMask: '',
+          balanceCloseDate: cc.balanceCloseDate || prev.balanceCloseDate || '',
+          balanceDueDate: cc.balanceDueDate || prev.balanceDueDate || '',
+          apiClosingDay: sanitizeCycleDay(cc.apiClosingDay) || sanitizeCycleDay(prev.apiClosingDay) || extractDayFromIso(cc.balanceCloseDate || prev.balanceCloseDate) || null,
+          apiDueDay: sanitizeCycleDay(cc.apiDueDay) || sanitizeCycleDay(prev.apiDueDay) || extractDayFromIso(cc.balanceDueDate || prev.balanceDueDate) || null,
+          closingDay: nextClosing,
+          dueDay: nextDue,
+          bills: mergeCreditCardBills(prev.bills, cc.bills),
+          billsUpdatedAt: cc.billsUpdatedAt || prev.billsUpdatedAt || '',
           txCount: preserveTxCount
             ? Math.max(Number(prev.txCount) || 0, Number(cc.txCount) || 0)
             : (cc.txCount != null ? cc.txCount : prev.txCount)
         };
       } else {
-        ofState.creditCards.unshift({ ...cc, acctMask: '' });
+        const cycleOvNew = (ofState.cardCycles && ccBrand && ofState.cardCycles[ccBrand]) ? ofState.cardCycles[ccBrand] : null;
+        const newClosing = (cycleOvNew && cycleOvNew.manualClosing && sanitizeCycleDay(cycleOvNew.closingDay))
+          ? sanitizeCycleDay(cycleOvNew.closingDay)
+          : (sanitizeCycleDay(cc.closingDay) || null);
+        const newDue = (cycleOvNew && cycleOvNew.manualDue && sanitizeCycleDay(cycleOvNew.dueDay))
+          ? sanitizeCycleDay(cycleOvNew.dueDay)
+          : (sanitizeCycleDay(cc.dueDay) || null);
+        ofState.creditCards.unshift({
+          ...cc,
+          acctMask: '',
+          closingDay: newClosing,
+          dueDay: newDue,
+          bills: mergeCreditCardBills([], cc.bills)
+        });
       }
     });
     ofState.creditCards = consolidateCreditCardsList(ofState.creditCards);
@@ -5100,13 +5771,23 @@
   function upsertLoans(newLoans) {
     if (!Array.isArray(newLoans) || !newLoans.length) return;
     if (!Array.isArray(ofState.loans)) ofState.loans = [];
+    const overrides = (ofState.loanOverrides && typeof ofState.loanOverrides === 'object') ? ofState.loanOverrides : {};
     newLoans.forEach(function (ln) {
       if (!ln || !ln.id) return;
-      const idx = ofState.loans.findIndex(function (x) { return x.id === ln.id; });
+      const ov = overrides[String(ln.id)];
+      const patched = (ov && ov.installmentAmount > 0.005)
+        ? {
+            ...ln,
+            installmentAmount: round2(ov.installmentAmount),
+            installmentSource: 'manual',
+            installmentSourceLabel: 'Manual'
+          }
+        : ln;
+      const idx = ofState.loans.findIndex(function (x) { return x.id === patched.id; });
       if (idx >= 0) {
-        ofState.loans[idx] = { ...ofState.loans[idx], ...ln };
+        ofState.loans[idx] = { ...ofState.loans[idx], ...patched };
       } else {
-        ofState.loans.unshift(ln);
+        ofState.loans.unshift(patched);
       }
     });
   }
@@ -5210,6 +5891,10 @@
         parcelaAtual: r.parcelaTotal > 1 ? r.parcelaAtual : 1,
         categoria: r.categoria || 'Outros',
         cardName: formatFriendlyCardName(r.cardName || r.bank || 'Cartão', '', ''),
+        billId: r.billId || '',
+        billYm: r.billForecastDate || '',
+        billForecastDate: r.billForecastDate || '',
+        billPostDate: r.billPostDate || '',
         status: r.isPending ? 'previsto' : 'efetivado',
         replacesRuleId: r.replacesRuleId || ((!r.inRulesById && r.matchedRuleId) ? r.matchedRuleId : ''),
         criadoEm: nowIso
@@ -5762,14 +6447,27 @@
         ccListEl.innerHTML = creditCards.map(function (cc) {
           const cardDisplay = sanitizeCardLabelDigits(cc.cardName || cc.bank || 'Cartão') || 'Cartão';
           const bankDisplay = sanitizeCardLabelDigits(cc.bank || '');
-          const brand = esc(cc.brand || resolveCardBrand(cardDisplay + ' ' + bankDisplay));
+          const brandKey = cc.brand || resolveCardBrand(cardDisplay + ' ' + bankDisplay);
+          const brand = esc(brandKey);
           const hasLimit = cc.creditLimit !== null && cc.creditLimit !== undefined && Number(cc.creditLimit) > 0;
           const usedPct = hasLimit
             ? Math.max(0, Math.min(100, Math.round((Number(cc.currentBill || 0) / Number(cc.creditLimit)) * 100)))
             : 0;
+          const cyc = (ofState.cardCycles && ofState.cardCycles[brandKey]) ? ofState.cardCycles[brandKey] : null;
+          const effDueDay = (cyc && cyc.manualDue && sanitizeCycleDay(cyc.dueDay))
+            ? cyc.dueDay
+            : (sanitizeCycleDay(cc.dueDay) || extractDayFromIso(cc.balanceDueDate) || (cyc ? sanitizeCycleDay(cyc.dueDay) : null));
+          const realClosingDay = (cyc && cyc.manualClosing && sanitizeCycleDay(cyc.closingDay))
+            ? cyc.closingDay
+            : (sanitizeCycleDay(cc.closingDay) || extractDayFromIso(cc.balanceCloseDate) || (cyc ? sanitizeCycleDay(cyc.closingDay) : null));
+          const estClosingDay = !realClosingDay && effDueDay ? estimateClosingDayFromDue(effDueDay) : null;
           const datesParts = [];
-          if (cc.balanceCloseDate) datesParts.push('Fecha: ' + formatDateBR(cc.balanceCloseDate));
-          if (cc.balanceDueDate) datesParts.push('Vence: ' + formatDateBR(cc.balanceDueDate));
+          if (realClosingDay) datesParts.push('Fecha dia ' + realClosingDay);
+          else if (estClosingDay) datesParts.push('Fecha dia ' + estClosingDay + ' (~ Estimado)');
+          else if (cc.balanceCloseDate) datesParts.push('Fecha: ' + formatDateBR(cc.balanceCloseDate));
+          if (effDueDay) datesParts.push('Vence dia ' + effDueDay);
+          else if (cc.balanceDueDate) datesParts.push('Vence: ' + formatDateBR(cc.balanceDueDate));
+          if (Array.isArray(cc.bills) && cc.bills.length > 0) datesParts.push(cc.bills.length + ' fatura(s) /bills');
           const subParts = [
             (bankDisplay && bankDisplay.toLowerCase() !== cardDisplay.toLowerCase()) ? bankDisplay : '',
             cc.level || ''
@@ -5896,6 +6594,9 @@
             ? (Math.max(0, Math.min(100, Math.round((ln.paidInstallments / ln.totalInstallments) * 100))) || 0)
             : 0;
           const isImported = existingRuleIds.has(String(ln.ruleId || ''));
+          const srcKind = ln.installmentSource || 'estimated';
+          const srcBadgeCls = srcKind === 'manual' ? 'of-badge-purple' : (srcKind === 'releases' ? 'of-badge-green' : 'of-badge-amber');
+          const srcBadgeLbl = ln.installmentSourceLabel || (srcKind === 'manual' ? 'Manual' : (srcKind === 'releases' ? 'Real / releases' : '~ Estimado'));
           return (
             '<div class="of-acc-card">' +
               '<div>' +
@@ -5912,12 +6613,15 @@
                 '<div class="of-loan-prog" role="progressbar" aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100">' +
                   '<div class="of-loan-prog-fill" style="width:' + pct + '%"></div>' +
                 '</div>' +
-                '<div class="of-acc-meta">' +
+                '<div class="of-tx-meta" style="margin-top:6px">' +
+                  '<span class="of-badge ' + srcBadgeCls + '">' + esc(srcBadgeLbl) + '</span>' +
+                  (ln.installmentAmount > 0 ? '<span class="of-badge of-badge-muted">Parcela: ' + esc(formatBRL(ln.installmentAmount)) + '</span>' : '') +
+                '</div>' +
+                '<div class="of-acc-meta" style="margin-top:4px">' +
                   esc(
                     (ln.totalInstallments > 0
                       ? (ln.paidInstallments + '/' + ln.totalInstallments + ' pagas (' + ln.remainingInstallments + ' restantes)')
                       : (ln.remainingInstallments + ' parcela(s) restante(s)')) +
-                    (ln.installmentAmount > 0 ? (' • Parcela: ' + formatBRL(ln.installmentAmount)) : '') +
                     ' • Próx. venc.: ' + formatDateBR(ln.nextDueDate)
                   ) +
                 '</div>' +
@@ -5929,6 +6633,7 @@
                   : '') +
               '</div>' +
               '<div class="of-acc-acts">' +
+                '<button type="button" class="btn btn-sm" data-of-edit-loan="' + esc(ln.id) + '">✎ Editar Parcela</button>' +
                 '<button type="button" class="btn btn-brand btn-sm" data-of-import-loan="' + esc(ln.id) + '">' + (isImported ? 'Atualizar Parcelas' : 'Importar Parcelas') + '</button>' +
                 '<button type="button" class="btn btn-red btn-sm" data-of-del-loan="' + esc(ln.id) + '">Remover</button>' +
               '</div>' +
@@ -5956,9 +6661,18 @@
       return '<option value="' + esc(opt.value) + '"' + (opt.value === currentBrand ? ' selected' : '') + '>' + esc(opt.label) + '</option>';
     }).join('');
 
+    const cycCur = (ofState.cardCycles && ofState.cardCycles[currentBrand]) ? ofState.cardCycles[currentBrand] : null;
+    const initDue = (cycCur && cycCur.manualDue && sanitizeCycleDay(cycCur.dueDay))
+      ? cycCur.dueDay
+      : (sanitizeCycleDay(card.dueDay) || extractDayFromIso(card.balanceDueDate) || (cycCur ? sanitizeCycleDay(cycCur.dueDay) : null));
+    const initCloseReal = (cycCur && cycCur.manualClosing && sanitizeCycleDay(cycCur.closingDay))
+      ? cycCur.closingDay
+      : (sanitizeCycleDay(card.closingDay) || extractDayFromIso(card.balanceCloseDate) || (cycCur ? sanitizeCycleDay(cycCur.closingDay) : null));
+    const initCloseEst = !initCloseReal && initDue ? estimateClosingDayFromDue(initDue) : null;
+
     const bodyEl = openModal(
-      'Editar Cartão — Emissor & Cor',
-      '<p class="of-card-sub" style="margin-bottom:10px">Escolha a instituição deste cartão sincronizado (<strong>Nubank</strong>, <strong>Mercado Pago</strong> ou <strong>Itaú</strong>; o Cartão Porto permanece manual). A preferência fica salva para próximas sincronizações.</p>' +
+      'Editar Cartão — Emissor, Cor & Ciclo',
+      '<p class="of-card-sub" style="margin-bottom:10px">Escolha a instituição deste cartão sincronizado (<strong>Nubank</strong>, <strong>Mercado Pago</strong> ou <strong>Itaú</strong>; o Cartão Porto permanece manual) e ajuste os dias de fechamento e vencimento se necessário.</p>' +
       '<div class="of-edit-card-preview" id="ofEditCardPreview" data-card-brand="' + esc(currentBrand) + '">' +
         '<span class="card-pill cc-pill" id="ofEditCardPreviewPill" data-card-brand="' + esc(currentBrand) + '">💳 ' + esc(initialMeta.prefix) + '</span>' +
         '<span class="hint-txt">Prévia da tag</span>' +
@@ -5971,6 +6685,16 @@
         '<label for="ofEditCardName">Nome exibido do Cartão (derivado da instituição)</label>' +
         '<input type="text" id="ofEditCardName" maxlength="40" value="' + esc(initialMeta.prefix) + '" readonly aria-readonly="true" autocomplete="off">' +
       '</div>' +
+      '<div class="row-2">' +
+        '<div class="fg">' +
+          '<label for="ofEditCardClosingDay">Dia de Fechamento (1–31)' + (initCloseEst ? ' <span class="of-cycle-est">~ Estimado</span>' : '') + '</label>' +
+          '<input type="number" id="ofEditCardClosingDay" min="1" max="31" placeholder="' + esc(initCloseEst ? ('~ Estimado: dia ' + initCloseEst) : 'Ex.: 10') + '" value="' + esc(initCloseReal != null ? String(initCloseReal) : '') + '">' +
+        '</div>' +
+        '<div class="fg">' +
+          '<label for="ofEditCardDueDay">Dia de Vencimento (1–31)</label>' +
+          '<input type="number" id="ofEditCardDueDay" min="1" max="31" placeholder="Ex.: 17" value="' + esc(initDue != null ? String(initDue) : '') + '">' +
+        '</div>' +
+      '</div>' +
       '<div id="ofEditCardMsg" class="of-feedback" hidden style="margin-bottom:10px"></div>' +
       '<div class="of-modal-foot">' +
         '<button type="button" class="btn" id="ofEditCardCancel">Cancelar</button>' +
@@ -5982,6 +6706,8 @@
 
     const brandSel = document.getElementById('ofEditCardBrand');
     const nameInp = document.getElementById('ofEditCardName');
+    const closeInp = document.getElementById('ofEditCardClosingDay');
+    const dueInp = document.getElementById('ofEditCardDueDay');
     const previewBox = document.getElementById('ofEditCardPreview');
     const previewPill = document.getElementById('ofEditCardPreviewPill');
     const msgEl = document.getElementById('ofEditCardMsg');
@@ -6023,6 +6749,18 @@
           if (brandSel) brandSel.focus();
           return;
         }
+        const rawClose = closeInp ? String(closeInp.value || '').trim() : '';
+        const rawDue = dueInp ? String(dueInp.value || '').trim() : '';
+        const parsedClose = rawClose ? sanitizeCycleDay(rawClose) : null;
+        const parsedDue = rawDue ? sanitizeCycleDay(rawDue) : null;
+        if ((rawClose && !parsedClose) || (rawDue && !parsedDue)) {
+          if (msgEl) {
+            msgEl.hidden = false;
+            msgEl.className = 'of-feedback err';
+            msgEl.textContent = 'Informe dias válidos entre 1 e 31 para fechamento e vencimento.';
+          }
+          return;
+        }
         const newName = brandMeta.prefix;
         const newBank = brandMeta.bank;
         const oldCardName = String(card.cardName || card.name || '').trim();
@@ -6036,11 +6774,41 @@
           bank: newBank
         };
 
+        if (!ofState.cardCycles || typeof ofState.cardCycles !== 'object') {
+          ofState.cardCycles = {};
+        }
+        const prevCyc = ofState.cardCycles[selectedBrand] || {};
+        const apiDays = computeApiCardCycleDays(card);
+        const closeChanged = parsedClose !== initCloseReal;
+        const dueChanged = parsedDue !== initDue;
+        const nextManualClose = parsedClose === null
+          ? false
+          : (closeChanged ? (parsedClose !== apiDays.closingDay) : Boolean(prevCyc.manualClosing));
+        const nextManualDue = parsedDue === null
+          ? false
+          : (dueChanged ? (parsedDue !== apiDays.dueDay) : Boolean(prevCyc.manualDue));
+
+        if (nextManualClose || nextManualDue || (prevCyc.manualBillAmount != null) || prevCyc.manualBillYm) {
+          ofState.cardCycles[selectedBrand] = {
+            closingDay: nextManualClose ? parsedClose : null,
+            dueDay: nextManualDue ? parsedDue : null,
+            manualClosing: nextManualClose,
+            manualDue: nextManualDue,
+            manualBillAmount: prevCyc.manualBillAmount != null ? prevCyc.manualBillAmount : null,
+            manualBillYm: prevCyc.manualBillYm || '',
+            updatedAt: new Date().toISOString()
+          };
+        } else if (ofState.cardCycles[selectedBrand]) {
+          delete ofState.cardCycles[selectedBrand];
+        }
+
         card.name = newName;
         card.cardName = newName;
         card.bank = newBank;
         card.brand = selectedBrand;
         card.acctMask = '';
+        card.closingDay = nextManualClose ? parsedClose : (apiDays.closingDay || null);
+        card.dueDay = nextManualDue ? parsedDue : (apiDays.dueDay || null);
         card.updatedAt = new Date().toISOString();
         ofState.creditCards = consolidateCreditCardsList(ofState.creditCards);
         saveOfState();
@@ -6063,6 +6831,341 @@
           'Cartão atualizado para "' + newName + '"' +
             (renamedCount > 0 ? (' (' + renamedCount + ' compra(s) atualizada(s) na hora!).') : '.')
         );
+      };
+    }
+  }
+
+  // ===== MODAL: CICLOS DE FATURA (4 CARTÕES) & CARTÃO PORTO BANK MANUAL =====
+  function openCardCyclesModal(focusBrand) {
+    if (!ofState.cardCycles || typeof ofState.cardCycles !== 'object') {
+      ofState.cardCycles = {};
+    }
+    const syncedByBrand = {};
+    (ofState.creditCards || []).forEach(function (cc) {
+      if (!cc) return;
+      const br = (cc.brand && CARD_BRAND_MAP[cc.brand]) ? cc.brand : resolveCardBrand((cc.cardName || '') + ' ' + (cc.bank || ''));
+      if (br && br !== 'default' && br !== 'porto') syncedByBrand[br] = cc;
+    });
+
+    const initialByBrand = {};
+    const cardsHtml = CARD_BRAND_OPTIONS.map(function (opt) {
+      const br = opt.value;
+      const isPorto = br === 'porto';
+      const cyc = ofState.cardCycles[br] || {};
+      const synced = !isPorto ? syncedByBrand[br] : null;
+      const apiDays = synced ? computeApiCardCycleDays(synced) : { closingDay: null, dueDay: null };
+      const effDue = (cyc.manualDue && sanitizeCycleDay(cyc.dueDay))
+        ? cyc.dueDay
+        : (apiDays.dueDay || sanitizeCycleDay(synced && synced.dueDay) || sanitizeCycleDay(cyc.dueDay) || null);
+      const effCloseReal = (cyc.manualClosing && sanitizeCycleDay(cyc.closingDay))
+        ? cyc.closingDay
+        : (apiDays.closingDay || sanitizeCycleDay(synced && synced.closingDay) || sanitizeCycleDay(cyc.closingDay) || null);
+      initialByBrand[br] = {
+        synced: synced,
+        apiClose: apiDays.closingDay,
+        apiDue: apiDays.dueDay,
+        shownClose: effCloseReal,
+        shownDue: effDue,
+        prevManualClosing: Boolean(cyc.manualClosing),
+        prevManualDue: Boolean(cyc.manualDue)
+      };
+      const estClose = !effCloseReal && effDue ? estimateClosingDayFromDue(effDue) : null;
+      const portoManualVal = (isPorto && cyc.manualBillAmount != null && Number(cyc.manualBillAmount) > 0.005)
+        ? formatBRL(cyc.manualBillAmount)
+        : '';
+      const portoManualYm = (isPorto && /^\d{4}-\d{2}$/.test(String(cyc.manualBillYm || '')))
+        ? String(cyc.manualBillYm)
+        : '';
+
+      return (
+        '<div class="of-cycle-card" data-card-brand="' + esc(br) + '">' +
+          '<div class="of-cycle-head">' +
+            '<span class="card-pill cc-pill" data-card-brand="' + esc(br) + '">💳 ' + esc(opt.prefix) + '</span>' +
+            (isPorto
+              ? '<span class="of-badge of-badge-blue">100% Manual &amp; Blindado</span>'
+              : (estClose
+                ? '<span class="of-cycle-est">Fechamento ~ Estimado (dia ' + estClose + ')</span>'
+                : (synced ? '<span class="of-badge of-badge-muted">Sincronizado</span>' : '<span class="of-badge of-badge-muted">Manual</span>'))) +
+          '</div>' +
+          '<div class="row-2">' +
+            '<div class="fg" style="margin-bottom:4px">' +
+              '<label for="ofCycClose_' + esc(br) + '">Dia de fechamento (1–31)</label>' +
+              '<input type="number" id="ofCycClose_' + esc(br) + '" min="1" max="31" placeholder="' + esc(estClose ? ('~ Estimado: ' + estClose) : 'Ex.: 10') + '" value="' + esc(effCloseReal != null ? String(effCloseReal) : '') + '">' +
+            '</div>' +
+            '<div class="fg" style="margin-bottom:4px">' +
+              '<label for="ofCycDue_' + esc(br) + '">Dia de vencimento (1–31)</label>' +
+              '<input type="number" id="ofCycDue_' + esc(br) + '" min="1" max="31" placeholder="Ex.: 17" value="' + esc(effDue != null ? String(effDue) : '') + '">' +
+            '</div>' +
+          '</div>' +
+          (isPorto
+            ? (
+              '<div class="row-2" style="margin-top:6px">' +
+                '<div class="fg" style="margin-bottom:4px">' +
+                  '<label for="ofCycPortoBill">Fatura prevista/atual manual (R$ — opcional)</label>' +
+                  '<input type="text" id="ofCycPortoBill" inputmode="decimal" placeholder="Deixe vazio p/ somar compras" value="' + esc(portoManualVal) + '">' +
+                '</div>' +
+                '<div class="fg" style="margin-bottom:4px">' +
+                  '<label for="ofCycPortoYm">Mês de vencimento (opcional)</label>' +
+                  '<input type="month" id="ofCycPortoYm" value="' + esc(portoManualYm) + '">' +
+                '</div>' +
+              '</div>' +
+              '<p class="of-cycle-note">🛡️ Nenhuma sincronização Open Finance altera ou apaga estes campos do Cartão Porto Bank. Se deixar o valor vazio, o app soma automaticamente suas compras manuais no cartão Porto para o ciclo.</p>'
+            )
+            : '') +
+        '</div>'
+      );
+    }).join('');
+
+    const bodyEl = openModal(
+      'Ciclos de Fatura & Porto Manual',
+      '<p class="of-card-sub" style="margin-bottom:10px">Defina os dias de <strong>fechamento</strong> e <strong>vencimento</strong> de cada cartão para projetar a fatura exata no dia do vencimento (com clamp automático em meses curtos e anti-dupla contagem).</p>' +
+      '<div class="of-cycle-list">' + cardsHtml + '</div>' +
+      '<div id="ofCardCyclesMsg" class="of-feedback" hidden style="margin-bottom:10px"></div>' +
+      '<div class="of-modal-foot">' +
+        '<button type="button" class="btn" id="ofCardCyclesCancel">Cancelar</button>' +
+        '<button type="button" class="btn btn-brand" id="ofCardCyclesSave">Salvar Ciclos</button>' +
+      '</div>'
+    );
+
+    if (!bodyEl) return;
+
+    function computeDefaultPortoBillYm(dueDayVal) {
+      const todayIso = getTodayStr();
+      const curYm = todayIso.slice(0, 7);
+      const d = sanitizeCycleDay(dueDayVal);
+      if (!d) return curYm;
+      const parts = curYm.split('-').map(Number);
+      const maxD = new Date(parts[0], parts[1], 0).getDate();
+      const candDue = curYm + '-' + String(Math.min(d, maxD)).padStart(2, '0');
+      if (candDue >= todayIso) return curYm;
+      const nextDt = new Date(parts[0], parts[1], 1);
+      return nextDt.getFullYear() + '-' + String(nextDt.getMonth() + 1).padStart(2, '0');
+    }
+
+    const portoBillInp = document.getElementById('ofCycPortoBill');
+    if (portoBillInp) {
+      portoBillInp.addEventListener('input', function () {
+        const digits = String(portoBillInp.value || '').replace(/\D/g, '');
+        if (!digits) { portoBillInp.value = ''; return; }
+        portoBillInp.value = formatBRL(parseInt(digits, 10) / 100);
+        const pYmEl = document.getElementById('ofCycPortoYm');
+        if (pYmEl && !String(pYmEl.value || '').trim()) {
+          const pDueEl = bodyEl.querySelector('[id="ofCycDue_porto"]');
+          pYmEl.value = computeDefaultPortoBillYm(pDueEl ? pDueEl.value : null);
+        }
+      });
+    }
+
+    if (focusBrand && CARD_BRAND_MAP[focusBrand]) {
+      const fInp = document.getElementById('ofCycClose_' + focusBrand);
+      if (fInp) fInp.focus();
+    }
+
+    const cancelBtn = document.getElementById('ofCardCyclesCancel');
+    const saveBtn = document.getElementById('ofCardCyclesSave');
+    const msgEl = document.getElementById('ofCardCyclesMsg');
+
+    if (cancelBtn) cancelBtn.onclick = closeModal;
+
+    if (saveBtn) {
+      saveBtn.onclick = function () {
+        const nextCycles = {};
+        const nowIso = new Date().toISOString();
+        for (let i = 0; i < CARD_BRAND_OPTIONS.length; i++) {
+          const br = CARD_BRAND_OPTIONS[i].value;
+          const closeEl = document.getElementById('ofCycClose_' + br);
+          const dueEl = document.getElementById('ofCycDue_' + br);
+          const rawClose = closeEl ? String(closeEl.value || '').trim() : '';
+          const rawDue = dueEl ? String(dueEl.value || '').trim() : '';
+          const cDay = rawClose ? sanitizeCycleDay(rawClose) : null;
+          const dDay = rawDue ? sanitizeCycleDay(rawDue) : null;
+          if ((rawClose && !cDay) || (rawDue && !dDay)) {
+            if (msgEl) {
+              msgEl.hidden = false;
+              msgEl.className = 'of-feedback err';
+              msgEl.textContent = 'Informe dias válidos entre 1 e 31 para ' + CARD_BRAND_OPTIONS[i].prefix + '.';
+            }
+            return;
+          }
+          let manualBillAmount = null;
+          let manualBillYm = '';
+          if (br === 'porto') {
+            const pBillEl = document.getElementById('ofCycPortoBill');
+            const pYmEl = document.getElementById('ofCycPortoYm');
+            const rawAmt = pBillEl ? String(pBillEl.value || '').trim() : '';
+            if (rawAmt) {
+              const parsedAmt = parseFlexibleNumber(rawAmt);
+              if (parsedAmt !== null && parsedAmt > 0.005) {
+                manualBillAmount = round2(Math.abs(parsedAmt));
+              }
+            }
+            const rawYm = pYmEl ? String(pYmEl.value || '').trim() : '';
+            if (/^\d{4}-\d{2}$/.test(rawYm)) {
+              manualBillYm = rawYm;
+            } else if (manualBillAmount !== null) {
+              // Auto-preencher mês do próximo vencimento quando valor manual do Porto for informado sem mês explícito
+              manualBillYm = computeDefaultPortoBillYm(dDay);
+            }
+          }
+          const initInfo = initialByBrand[br] || { synced: null, apiClose: null, apiDue: null, shownClose: null, shownDue: null, prevManualClosing: false, prevManualDue: false };
+          let isManualClose = false;
+          let isManualDue = false;
+          if (br === 'porto' || !initInfo.synced) {
+            isManualClose = Boolean(cDay);
+            isManualDue = Boolean(dDay);
+          } else {
+            // Cartão sincronizado: só trava manualClosing/manualDue se já era manual OU se o usuário alterou o dia em relação à API
+            if (cDay === null) {
+              isManualClose = false;
+            } else if (cDay !== initInfo.shownClose) {
+              isManualClose = (cDay !== initInfo.apiClose);
+            } else {
+              isManualClose = Boolean(initInfo.prevManualClosing);
+            }
+            if (dDay === null) {
+              isManualDue = false;
+            } else if (dDay !== initInfo.shownDue) {
+              isManualDue = (dDay !== initInfo.apiDue);
+            } else {
+              isManualDue = Boolean(initInfo.prevManualDue);
+            }
+          }
+
+          if (isManualClose || isManualDue || manualBillAmount !== null || manualBillYm) {
+            nextCycles[br] = {
+              closingDay: isManualClose ? cDay : null,
+              dueDay: isManualDue ? dDay : null,
+              manualClosing: isManualClose,
+              manualDue: isManualDue,
+              manualBillAmount: manualBillAmount,
+              manualBillYm: manualBillYm,
+              updatedAt: nowIso
+            };
+          }
+        }
+
+        ofState.cardCycles = nextCycles;
+        // Espelhar closingDay/dueDay nos cartões sincronizados (restaurando valor da API quando override manual for limpo; sem jamais incluir Porto em creditCards)
+        (ofState.creditCards || []).forEach(function (cc) {
+          if (!cc || cc.brand === 'porto') return;
+          const br = (cc.brand && CARD_BRAND_MAP[cc.brand]) ? cc.brand : resolveCardBrand((cc.cardName || '') + ' ' + (cc.bank || ''));
+          const cyc = nextCycles[br];
+          const apiDays = computeApiCardCycleDays(cc);
+          cc.closingDay = (cyc && cyc.manualClosing && cyc.closingDay) ? cyc.closingDay : (apiDays.closingDay || null);
+          cc.dueDay = (cyc && cyc.manualDue && cyc.dueDay) ? cyc.dueDay : (apiDays.dueDay || null);
+        });
+        saveOfState();
+        const b = bridge();
+        if (b && typeof b.renderAll === 'function') b.renderAll();
+        closeModal();
+        render();
+        showLocalFeedback('ok', 'Ciclos de fechamento/vencimento salvos! Projeção de faturas atualizada.');
+      };
+    }
+  }
+
+  // ===== MODAL: EDITAR PARCELA MANUAL DO EMPRÉSTIMO =====
+  function openEditLoanModal(loanId) {
+    const loans = Array.isArray(ofState.loans) ? ofState.loans : [];
+    const loan = loans.find(function (l) { return l && l.id === loanId; });
+    if (!loan) return;
+
+    const hasManual = Boolean(ofState.loanOverrides && ofState.loanOverrides[loan.id]);
+    const currentAmt = round2(Number(loan.installmentAmount) || 0);
+    const autoAmt = round2(Number(loan.autoInstallmentAmount != null ? loan.autoInstallmentAmount : loan.installmentAmount) || 0);
+
+    const bodyEl = openModal(
+      'Editar Parcela do Empréstimo',
+      '<p class="of-card-sub" style="margin-bottom:10px"><strong>' + esc(loan.name) + '</strong> (' + esc(loan.institution) + ') — defina o valor mensal exato da parcela. Este valor manual fica protegido contra novas sincronizações Open Finance.</p>' +
+      '<div class="of-preview-summary" style="grid-template-columns:1fr 1fr">' +
+        '<div class="of-sum-pill"><span>Valor Atual</span><strong class="c-red">' + esc(formatBRL(currentAmt)) + '</strong></div>' +
+        '<div class="of-sum-pill"><span>Saldo Devedor</span><strong>' + esc(formatBRL(loan.outstandingBalance)) + '</strong></div>' +
+      '</div>' +
+      '<div class="fg">' +
+        '<label for="ofEditLoanVal">Valor da Parcela Mensal (R$)</label>' +
+        '<input type="text" id="ofEditLoanVal" inputmode="decimal" value="' + esc(formatBRL(currentAmt)) + '">' +
+      '</div>' +
+      '<div id="ofEditLoanMsg" class="of-feedback" hidden style="margin-bottom:10px"></div>' +
+      '<div class="of-modal-foot">' +
+        (hasManual ? '<button type="button" class="btn" id="ofEditLoanClear">Restaurar Automático</button>' : '') +
+        '<button type="button" class="btn" id="ofEditLoanCancel">Cancelar</button>' +
+        '<button type="button" class="btn btn-brand" id="ofEditLoanSave">Salvar Parcela Manual</button>' +
+      '</div>'
+    );
+
+    if (!bodyEl) return;
+
+    const valInp = document.getElementById('ofEditLoanVal');
+    const msgEl = document.getElementById('ofEditLoanMsg');
+    const cancelBtn = document.getElementById('ofEditLoanCancel');
+    const clearBtn = document.getElementById('ofEditLoanClear');
+    const saveBtn = document.getElementById('ofEditLoanSave');
+
+    if (valInp) {
+      valInp.addEventListener('input', function () {
+        const digits = String(valInp.value || '').replace(/\D/g, '');
+        valInp.value = formatBRL(digits ? parseInt(digits, 10) / 100 : 0);
+      });
+    }
+
+    if (cancelBtn) cancelBtn.onclick = closeModal;
+
+    if (clearBtn) {
+      clearBtn.onclick = function () {
+        if (ofState.loanOverrides && ofState.loanOverrides[loan.id]) {
+          delete ofState.loanOverrides[loan.id];
+        }
+        loan.installmentAmount = autoAmt;
+        loan.installmentSource = loan.autoInstallmentSource || 'estimated';
+        loan.installmentSourceLabel = loan.autoInstallmentSourceLabel || (loan.installmentSource === 'releases' ? 'Real / releases' : '~ Estimado');
+        saveOfState();
+        const b = bridge();
+        if (b && b.getState && Array.isArray(b.getState().rules) && b.getState().rules.some(function (r) { return r && r.id === loan.ruleId; })) {
+          const mode = loan.remainingInstallments > 1 ? 'installments' : 'next';
+          importLoanInstallmentsToRules([{ loan: loan, mode: mode }], { silent: true });
+        }
+        if (b && typeof b.renderAll === 'function') b.renderAll();
+        closeModal();
+        render();
+        showLocalFeedback('ok', 'Ajuste manual removido. Parcela restaurada para o cálculo automático (' + formatBRL(loan.installmentAmount) + ').');
+      };
+    }
+
+    if (saveBtn) {
+      saveBtn.onclick = function () {
+        const parsed = valInp ? parseFlexibleNumber(valInp.value) : null;
+        if (parsed === null || parsed <= 0.005) {
+          if (msgEl) {
+            msgEl.hidden = false;
+            msgEl.className = 'of-feedback err';
+            msgEl.textContent = 'Informe um valor de parcela maior que R$ 0,00.';
+          }
+          if (valInp) valInp.focus();
+          return;
+        }
+        const cleanVal = round2(Math.abs(parsed));
+        if (!ofState.loanOverrides || typeof ofState.loanOverrides !== 'object') {
+          ofState.loanOverrides = {};
+        }
+        ofState.loanOverrides[loan.id] = {
+          installmentAmount: cleanVal,
+          updatedAt: new Date().toISOString()
+        };
+        loan.installmentAmount = cleanVal;
+        loan.installmentSource = 'manual';
+        loan.installmentSourceLabel = 'Manual';
+        loan.updatedAt = new Date().toISOString();
+        saveOfState();
+
+        const b = bridge();
+        if (b && b.getState && Array.isArray(b.getState().rules) && b.getState().rules.some(function (r) { return r && r.id === loan.ruleId; })) {
+          const mode = loan.remainingInstallments > 1 ? 'installments' : 'next';
+          importLoanInstallmentsToRules([{ loan: loan, mode: mode }], { silent: true });
+        }
+        if (b && typeof b.renderAll === 'function') b.renderAll();
+        closeModal();
+        render();
+        showLocalFeedback('ok', 'Parcela manual de "' + loan.name + '" salva em ' + formatBRL(cleanVal) + ' (protegida contra próximos syncs).');
       };
     }
   }
@@ -6277,6 +7380,7 @@
     const btnSync = document.getElementById('btnOfSyncPluggy');
     const btnSyncFull = document.getElementById('btnOfSyncFull');
     const btnReconcileAll = document.getElementById('btnOfReconcileAll');
+    const btnCardCycles = document.getElementById('btnOfCardCycles');
     const btnSyncAllInv = document.getElementById('btnOfSyncAllInv');
     const chkImportCredit = document.getElementById('ofChkImportCredit');
     const accListEl = document.getElementById('ofAccountsList');
@@ -6366,6 +7470,12 @@
       });
     }
 
+    if (btnCardCycles) {
+      btnCardCycles.addEventListener('click', function () {
+        openCardCyclesModal('');
+      });
+    }
+
     if (btnSyncAllInv) {
       btnSyncAllInv.addEventListener('click', function () {
         const list = Array.isArray(ofState.investments) ? ofState.investments : [];
@@ -6446,6 +7556,11 @@
 
     if (loanListEl) {
       loanListEl.addEventListener('click', function (e) {
+        const editLoanBtn = e.target.closest('[data-of-edit-loan]');
+        if (editLoanBtn) {
+          openEditLoanModal(editLoanBtn.dataset.ofEditLoan);
+          return;
+        }
         const impBtn = e.target.closest('[data-of-import-loan]');
         if (impBtn) {
           const ln = (ofState.loans || []).find(function (x) { return x.id === impBtn.dataset.ofImportLoan; });
@@ -6500,6 +7615,9 @@
           const brand = (alias && alias.brand && CARD_BRAND_MAP[alias.brand]) ? alias.brand : resolveCardBrand(nome + ' ' + emissor);
           const limTot = round2(Math.max(0, Number(c.limite_total) || 0));
           const limDisp = round2(Math.max(0, Number(c.limite_disponivel) || 0));
+          const closeIso = parseFlexibleDate(c.fechamento) || '';
+          const dueIso = parseFlexibleDate(c.vencimento) || '';
+          const cycOv = (ofState.cardCycles && brand && ofState.cardCycles[brand]) ? ofState.cardCycles[brand] : null;
           return {
             id: cid,
             source: prev ? (prev.source || 'sheets') : 'sheets',
@@ -6512,8 +7630,14 @@
             currentBill: round2(Math.abs(Number(c.fatura_atual) || 0)),
             creditLimit: limTot > 0 ? limTot : null,
             availableCreditLimit: limTot > 0 ? limDisp : null,
-            balanceCloseDate: parseFlexibleDate(c.fechamento) || '',
-            balanceDueDate: parseFlexibleDate(c.vencimento) || '',
+            balanceCloseDate: closeIso || (prev ? (prev.balanceCloseDate || '') : ''),
+            balanceDueDate: dueIso || (prev ? (prev.balanceDueDate || '') : ''),
+            apiClosingDay: extractDayFromIso(closeIso) || (prev ? (prev.apiClosingDay || null) : null),
+            apiDueDay: extractDayFromIso(dueIso) || (prev ? (prev.apiDueDay || null) : null),
+            closingDay: (cycOv && cycOv.manualClosing && cycOv.closingDay) ? cycOv.closingDay : (extractDayFromIso(closeIso) || (prev ? prev.closingDay : null)),
+            dueDay: (cycOv && cycOv.manualDue && cycOv.dueDay) ? cycOv.dueDay : (extractDayFromIso(dueIso) || (prev ? prev.dueDay : null)),
+            bills: prev && Array.isArray(prev.bills) ? prev.bills : [],
+            billsUpdatedAt: prev && prev.billsUpdatedAt ? prev.billsUpdatedAt : '',
             txCount: prev ? (Number(prev.txCount) || 0) : 0,
             updatedAt: String(c.atualizado_em || new Date().toISOString())
           };
@@ -6534,6 +7658,11 @@
     syncPluggy: syncPluggy,
     syncCardsFromSheets: syncCardsFromSheets,
     openEditCardModal: openEditCardModal,
+    openCardCyclesModal: openCardCyclesModal,
+    openEditLoanModal: openEditLoanModal,
+    resolveLoanInstallmentAmount: resolveLoanInstallmentAmount,
+    resolveLoanRemainingInstallments: resolveLoanRemainingInstallments,
+    normalizePluggyBill: normalizePluggyBill,
     openConfig: function () { openPluggyConfigModal(''); },
     applyManualTransferDelta: applyManualTransferDelta,
     getLastSyncAt: getLastSyncAt,
@@ -6570,6 +7699,8 @@
       buildFriendlyCardName: buildFriendlyCardName,
       isCardPaymentDesc: isCardPaymentDesc,
       normalizePluggyCreditCard: normalizePluggyCreditCard,
+      normalizePluggyBill: normalizePluggyBill,
+      estimateClosingDayFromDue: estimateClosingDayFromDue,
       preparePreviewTransactions: preparePreviewTransactions,
       preparePreviewCardTransactions: preparePreviewCardTransactions,
       buildCloudflareWorkerCode: buildCloudflareWorkerCode,
@@ -6579,6 +7710,9 @@
       isPersistedLoanSettled: isPersistedLoanSettled,
       normalizePluggyInvestment: normalizePluggyInvestment,
       normalizePluggyLoan: normalizePluggyLoan,
+      resolveLoanRemainingInstallments: resolveLoanRemainingInstallments,
+      resolveLoanInstallmentAmount: resolveLoanInstallmentAmount,
+      parseLoanBalloonPayments: parseLoanBalloonPayments,
       sanitizeInvestmentCode: sanitizeInvestmentCode,
       maskAccountNumber: maskAccountNumber,
       maskCardLast4Safe: maskCardLast4Safe,

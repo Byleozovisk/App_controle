@@ -3,7 +3,7 @@
 
   var TAB_KEY = "controle-vida-tab";
   var SIDEBAR_KEY = "controle-vida-sidebar-collapsed";
-  var APP_VERSION = "1.0.5";
+  var APP_VERSION = "1.0.6";
   var REPO_SLUG = "Byleozovisk/App_controle";
 
   var MODULES = [
