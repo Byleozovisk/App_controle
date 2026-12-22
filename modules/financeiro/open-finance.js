@@ -6302,6 +6302,8 @@
     return { hasBalance: true, total: total, count: withBal.length };
   }
 
+  let cfgPluggyAdvLastConfigured = null;
+
   function render() {
     const b = bridge();
     if (!b) return;
@@ -6317,6 +6319,10 @@
     const loanListEl = document.getElementById('ofLoansList');
     const loanCountEl = document.getElementById('ofLoansCount');
     const chkImportCredit = document.getElementById('ofChkImportCredit');
+    const pluggyPillEl = document.getElementById('cfgPluggyPill');
+    const pluggyAdvEl = document.getElementById('cfgPluggyAdv');
+    const recPillEl = document.getElementById('cfgReconcilePill');
+    const diagEl = document.getElementById('cfgDiagSummary');
     if (!kpiEl || !accListEl) return;
 
     if (chkImportCredit) {
@@ -6328,9 +6334,7 @@
     const diff = cons.hasBalance ? round2(cons.total - todayProj) : null;
 
     const investments = Array.isArray(ofState.investments) ? ofState.investments : [];
-    const totalInvested = round2(investments.reduce(function (acc, inv) { return acc + (Number(inv && inv.balance) || 0); }, 0));
     const loans = Array.isArray(ofState.loans) ? ofState.loans : [];
-    const totalDebt = round2(loans.reduce(function (acc, ln) { return acc + (Number(ln && ln.outstandingBalance) || 0); }, 0));
 
     let diffSub = 'Importe ou concilie um extrato';
     if (diff !== null) {
@@ -6339,33 +6343,61 @@
         : ('Diferença vs real: ' + formatSignedBRL(diff));
     }
 
+    if (recPillEl) {
+      if (!cons.hasBalance) {
+        recPillEl.className = 'cfg-pill st-muted';
+        recPillEl.textContent = 'Sem saldo';
+      } else if (Math.abs(diff) < 0.01) {
+        recPillEl.className = 'cfg-pill st-ok';
+        recPillEl.textContent = 'Conciliado ✓';
+      } else {
+        recPillEl.className = 'cfg-pill st-warn';
+        recPillEl.textContent = 'Diferença ' + formatSignedBRL(diff);
+      }
+    }
+
+    // Grupo 2: APENAS 2 KPIs operacionais (Saldo Real Consolidado e Saldo Previsto Hoje)
     kpiEl.innerHTML =
       '<div class="kpi">' +
         '<div class="k-lbl">Saldo Real Consolidado</div>' +
-        '<div class="k-val ' + (cons.hasBalance ? (cons.total >= 0 ? 'c-green' : 'c-red') : '') + '">' + esc(cons.hasBalance ? formatBRL(cons.total) : '—') + '</div>' +
+        '<div class="k-val cv-num ' + (cons.hasBalance ? (cons.total >= 0 ? 'c-green' : 'c-red') : '') + '">' + esc(cons.hasBalance ? formatBRL(cons.total) : '—') + '</div>' +
         '<div class="k-sub">' + esc(cons.count ? (cons.count + ' conta(s) corrente(s)') : 'Nenhuma conta com saldo ainda') + '</div>' +
       '</div>' +
       '<div class="kpi">' +
         '<div class="k-lbl">Saldo Previsto Hoje</div>' +
-        '<div class="k-val ' + (todayProj >= 0 ? 'c-green' : 'c-red') + '">' + esc(formatBRL(todayProj)) + '</div>' +
+        '<div class="k-val cv-num ' + (todayProj >= 0 ? 'c-green' : 'c-red') + '">' + esc(formatBRL(todayProj)) + '</div>' +
         '<div class="k-sub">' + esc(diffSub) + '</div>' +
-      '</div>' +
-      '<div class="kpi">' +
-        '<div class="k-lbl">Total Investido</div>' +
-        '<div class="k-val c-blue">' + esc(investments.length ? formatBRL(totalInvested) : '—') + '</div>' +
-        '<div class="k-sub">' + esc(investments.length ? (investments.length + ' ativo(s) • Sync em Caixinhas') : 'Nenhum investimento importado') + '</div>' +
-      '</div>' +
-      '<div class="kpi">' +
-        '<div class="k-lbl">Empréstimos (Saldo Devedor)</div>' +
-        '<div class="k-val ' + (loans.length && totalDebt > 0 ? 'c-red' : '') + '">' + esc(loans.length ? formatBRL(totalDebt) : '—') + '</div>' +
-        '<div class="k-sub">' + esc(loans.length ? (loans.length + ' contrato(s) ativo(s)') : 'Nenhum empréstimo ativo') + '</div>' +
       '</div>';
 
-    // Pluggy status card
+    // Grupo 1: Pluggy status & details avançados (aberto se 0 itens, recolhido se configurado)
     const cfg = loadOfConfig();
+    const hasPluggyCfg = cfg.itemIds.length > 0;
     updatePluggyControls(cfg);
+    if (pluggyAdvEl) {
+      if (!hasPluggyCfg) {
+        pluggyAdvEl.open = true;
+        if (typeof pluggyAdvEl.setAttribute === 'function') pluggyAdvEl.setAttribute('open', '');
+        cfgPluggyAdvLastConfigured = false;
+      } else if (cfgPluggyAdvLastConfigured !== true) {
+        pluggyAdvEl.open = false;
+        if (typeof pluggyAdvEl.removeAttribute === 'function') pluggyAdvEl.removeAttribute('open');
+        cfgPluggyAdvLastConfigured = true;
+      }
+    }
+    if (pluggyPillEl) {
+      if (hasPluggyCfg && ofState.lastSyncAt) {
+        pluggyPillEl.className = 'cfg-pill st-ok';
+        pluggyPillEl.textContent = 'Conectado • ' + cfg.itemIds.length + ' item(ns)';
+      } else if (hasPluggyCfg) {
+        pluggyPillEl.className = 'cfg-pill st-info';
+        pluggyPillEl.textContent = 'Configurado • ' + cfg.itemIds.length + ' item(ns)';
+      } else {
+        pluggyPillEl.className = 'cfg-pill st-muted';
+        pluggyPillEl.textContent = 'Não configurado';
+      }
+    }
     if (!pluggyBusy) {
-      if (cfg.itemIds.length) {
+      if (hasPluggyCfg) {
         const incInfo = computeIncrementalFromDate(ofState.lastSyncAt, cfg.fromDate, 3);
         if (incInfo.mode === 'incremental') {
           setPluggyStatus(
@@ -6380,23 +6412,23 @@
           setPluggyStatus('ok', 'Configurado (' + cfg.itemIds.length + ' item(ns) • ' + modeTxt + ' • ' + periodTxt + '). Pronto para sincronizar.');
         }
       } else {
-        setPluggyStatus('', 'Conexão automática ainda não configurada. Use "Configurar Meu Pluggy" ou importe OFX/CSV grátis ao lado.');
+        setPluggyStatus('', 'Conexão automática ainda não configurada. Use "Configurar Meu Pluggy" ou importe OFX/CSV grátis abaixo.');
       }
     }
 
     const srcLabels = { ofx: 'OFX', csv: 'CSV', json: 'JSON', pluggy: 'Pluggy', sandbox: 'Sandbox', manual: 'Manual' };
 
-    // 1. Contas Correntes
+    // 1. Contas Correntes (recolhido em Grupo 2)
     const visibleAccounts = (ofState.accounts || []).filter(function (a) { return a && !isCreditAccount(a); });
     if (accCountEl) {
-      accCountEl.textContent = visibleAccounts.length + ' conta(s) corrente(s) registrada(s)';
+      accCountEl.textContent = visibleAccounts.length + ' conta(s) corrente(s)';
     }
 
     if (!visibleAccounts.length) {
       accListEl.innerHTML =
         '<div class="of-empty">' +
           'Nenhuma conta corrente importada ainda.<br>' +
-          'Arraste um arquivo <strong>OFX / CSV / JSON</strong>, conecte seu <strong>Meu Pluggy</strong> ou clique em <strong>Testar com Dados Simulados (Sandbox)</strong>.' +
+          'Arraste um arquivo <strong>OFX / CSV / JSON</strong>, conecte seu <strong>Meu Pluggy</strong> ou teste o <strong>Sandbox</strong>.' +
         '</div>';
     } else {
       accListEl.innerHTML = visibleAccounts.map(function (acc) {
@@ -6414,7 +6446,7 @@
                 '</div>' +
                 '<span class="of-badge of-badge-muted">' + esc(srcTag) + '</span>' +
               '</div>' +
-              '<div class="of-acc-bal ' + balCls + '" style="margin-top:8px">' + esc(balText) + '</div>' +
+              '<div class="of-acc-bal cv-num ' + balCls + '" style="margin-top:8px">' + esc(balText) + '</div>' +
               '<div class="of-acc-meta">' +
                 esc((acc.txCount || 0) + ' lançamento(s) • Atualizado ' + formatDateTimeBR(acc.updatedAt)) +
               '</div>' +
@@ -6430,18 +6462,17 @@
       }).join('');
     }
 
-    // 1b. Cartões de Crédito (cores ergonômicas por emissor)
+    // 1b. Cartões configurados (modo operacional compacto — SEM barra de limite e SEM destaque analítico de fatura)
     const creditCards = Array.isArray(ofState.creditCards) ? ofState.creditCards : [];
-    const totalCardsBill = round2(creditCards.reduce(function (acc, c) { return acc + (Number(c && c.currentBill) || 0); }, 0));
     if (ccCountEl) {
-      ccCountEl.textContent = creditCards.length + ' cartão(ões) • Faturas ' + formatBRL(totalCardsBill);
+      ccCountEl.textContent = creditCards.length + ' cartão(ões)';
     }
     if (ccListEl) {
       if (!creditCards.length) {
         ccListEl.innerHTML =
           '<div class="of-empty">' +
             'Nenhum cartão de crédito sincronizado ainda.<br>' +
-            'Sincronize pelo <strong>Meu Pluggy</strong>, importe uma fatura <strong>OFX / CSV / JSON</strong> ou teste o <strong>Sandbox</strong>.' +
+            'Use <strong>⚙ Ciclos &amp; Porto Manual</strong> ou sincronize pelo <strong>Meu Pluggy</strong>.' +
           '</div>';
       } else {
         ccListEl.innerHTML = creditCards.map(function (cc) {
@@ -6449,10 +6480,6 @@
           const bankDisplay = sanitizeCardLabelDigits(cc.bank || '');
           const brandKey = cc.brand || resolveCardBrand(cardDisplay + ' ' + bankDisplay);
           const brand = esc(brandKey);
-          const hasLimit = cc.creditLimit !== null && cc.creditLimit !== undefined && Number(cc.creditLimit) > 0;
-          const usedPct = hasLimit
-            ? Math.max(0, Math.min(100, Math.round((Number(cc.currentBill || 0) / Number(cc.creditLimit)) * 100)))
-            : 0;
           const cyc = (ofState.cardCycles && ofState.cardCycles[brandKey]) ? ofState.cardCycles[brandKey] : null;
           const effDueDay = (cyc && cyc.manualDue && sanitizeCycleDay(cyc.dueDay))
             ? cyc.dueDay
@@ -6461,47 +6488,27 @@
             ? cyc.closingDay
             : (sanitizeCycleDay(cc.closingDay) || extractDayFromIso(cc.balanceCloseDate) || (cyc ? sanitizeCycleDay(cyc.closingDay) : null));
           const estClosingDay = !realClosingDay && effDueDay ? estimateClosingDayFromDue(effDueDay) : null;
-          const datesParts = [];
-          if (realClosingDay) datesParts.push('Fecha dia ' + realClosingDay);
-          else if (estClosingDay) datesParts.push('Fecha dia ' + estClosingDay + ' (~ Estimado)');
-          else if (cc.balanceCloseDate) datesParts.push('Fecha: ' + formatDateBR(cc.balanceCloseDate));
-          if (effDueDay) datesParts.push('Vence dia ' + effDueDay);
-          else if (cc.balanceDueDate) datesParts.push('Vence: ' + formatDateBR(cc.balanceDueDate));
-          if (Array.isArray(cc.bills) && cc.bills.length > 0) datesParts.push(cc.bills.length + ' fatura(s) /bills');
+          const cycleParts = [];
+          if (realClosingDay) cycleParts.push('Fecha dia ' + realClosingDay);
+          else if (estClosingDay) cycleParts.push('Fecha dia ' + estClosingDay + ' (~ estimado)');
+          if (effDueDay) cycleParts.push('Vence dia ' + effDueDay);
+          if (!cycleParts.length) cycleParts.push('Ciclo não configurado');
           const subParts = [
             (bankDisplay && bankDisplay.toLowerCase() !== cardDisplay.toLowerCase()) ? bankDisplay : '',
             cc.level || ''
           ].filter(Boolean);
           return (
-            '<div class="of-acc-card is-credit-card" data-card-brand="' + brand + '">' +
-              '<div>' +
-                '<div class="of-acc-top">' +
-                  '<div>' +
-                    '<div class="of-acc-bank">💳 ' + esc(cardDisplay) + '</div>' +
-                    '<div class="of-acc-sub">' + esc(subParts.join(' • ') || 'Cartão de Crédito') + '</div>' +
-                  '</div>' +
+            '<div class="cfg-op-row" data-card-brand="' + brand + '">' +
+              '<div class="cfg-op-info">' +
+                '<div class="cfg-op-title">' +
+                  '<span class="card-pill cc-pill" data-card-brand="' + brand + '">💳 ' + esc(cardDisplay) + '</span>' +
                   '<span class="of-badge of-badge-muted">' + esc(srcLabels[cc.source] || 'Cartão') + '</span>' +
                 '</div>' +
-                '<div class="of-acc-bal" style="margin-top:8px">' + esc(formatBRL(cc.currentBill)) + '</div>' +
-                (hasLimit
-                  ? (
-                    '<div class="of-cc-limit-track" role="progressbar" aria-valuenow="' + usedPct + '" aria-valuemin="0" aria-valuemax="100">' +
-                      '<div class="of-cc-limit-fill" style="width:' + usedPct + '%"></div>' +
-                    '</div>' +
-                    '<div class="of-acc-meta">' +
-                      esc('Limite: ' + formatBRL(cc.creditLimit) + ' (' + usedPct + '% usado)' +
-                        (cc.availableCreditLimit != null ? (' • Disp.: ' + formatBRL(cc.availableCreditLimit)) : '')) +
-                    '</div>'
-                  )
-                  : '') +
-                '<div class="of-acc-meta" style="margin-top:4px">' +
-                  esc(datesParts.concat([
-                    (cc.txCount || 0) + ' compra(s)',
-                    'Atualizado ' + formatDateTimeBR(cc.updatedAt)
-                  ]).join(' • ')) +
+                '<div class="cfg-op-meta">' +
+                  esc(subParts.concat(cycleParts).join(' • ')) +
                 '</div>' +
               '</div>' +
-              '<div class="of-acc-acts">' +
+              '<div class="cfg-op-acts">' +
                 '<button type="button" class="btn btn-sm" data-of-edit-card="' + esc(cc.id) + '">✎ Nome / Cor</button>' +
                 '<button type="button" class="btn btn-red btn-sm" data-of-del-cc="' + esc(cc.id) + '">Remover</button>' +
               '</div>' +
@@ -6511,13 +6518,13 @@
       }
     }
 
-    // 2. Investimentos
+    // 2. Investimentos -> Caixinhas (operacional compacto)
     const existingCaixinhaIds = new Set(
       ((b.getState && Array.isArray(b.getState().caixinhas)) ? b.getState().caixinhas : [])
         .map(function (c) { return String(c && c.id || ''); })
     );
     if (invCountEl) {
-      invCountEl.textContent = investments.length + ' ativo(s) • Total ' + formatBRL(totalInvested);
+      invCountEl.textContent = investments.length + ' ativo(s)';
     }
     if (btnSyncAllInv) {
       btnSyncAllInv.disabled = investments.length === 0;
@@ -6528,42 +6535,28 @@
         invListEl.innerHTML =
           '<div class="of-empty">' +
             'Nenhum investimento sincronizado ainda.<br>' +
-            'Sincronize pelo <strong>Meu Pluggy</strong>, importe um <strong>JSON Open Finance</strong> ou teste o <strong>Sandbox</strong>.' +
+            'Sincronize pelo <strong>Meu Pluggy</strong> ou importe um <strong>JSON Open Finance</strong>.' +
           '</div>';
       } else {
         invListEl.innerHTML = investments.map(function (inv) {
           const isLinked = existingCaixinhaIds.has(String(inv.caixinhaId || ''));
-          const rateTxt = inv.rate !== null ? (inv.rate + '%' + (inv.rateType ? (' ' + inv.rateType) : '')) : '';
-          const profitTxt = inv.amountProfit !== null && Math.abs(inv.amountProfit) >= 0.01
-            ? ('Rendimento: ' + formatSignedBRL(inv.amountProfit))
-            : '';
           return (
-            '<div class="of-acc-card">' +
-              '<div>' +
-                '<div class="of-acc-top">' +
-                  '<div>' +
-                    '<div class="of-acc-bank">' + esc(inv.name) + '</div>' +
-                    '<div class="of-acc-sub">' +
-                      esc(inv.institution) +
-                    '</div>' +
-                  '</div>' +
+            '<div class="cfg-op-row">' +
+              '<div class="cfg-op-info">' +
+                '<div class="cfg-op-title">' +
+                  '<strong>' + esc(inv.name) + '</strong>' +
                   '<span class="of-badge of-badge-blue">' + esc(inv.typeLabel || 'Investimento') + '</span>' +
-                '</div>' +
-                '<div class="of-acc-bal c-blue" style="margin-top:8px">' + esc(formatBRL(inv.balance)) + '</div>' +
-                '<div class="of-tx-meta" style="margin-top:4px">' +
-                  (inv.code ? '<span class="of-badge of-badge-purple">' + esc(inv.code) + '</span>' : '') +
-                  (rateTxt ? '<span class="of-badge of-badge-muted">' + esc(rateTxt) + '</span>' : '') +
                   (isLinked ? '<span class="of-badge of-badge-green">Em Caixinhas ✓</span>' : '<span class="of-badge of-badge-muted">Não vinculado</span>') +
                 '</div>' +
-                '<div class="of-acc-meta" style="margin-top:6px">' +
+                '<div class="cfg-op-meta">' +
                   esc([
-                    profitTxt,
-                    inv.dueDate ? ('Venc.: ' + formatDateBR(inv.dueDate)) : '',
-                    'Atualizado ' + formatDateTimeBR(inv.updatedAt)
+                    inv.institution,
+                    inv.code || '',
+                    'Saldo: ' + formatBRL(inv.balance)
                   ].filter(Boolean).join(' • ')) +
                 '</div>' +
               '</div>' +
-              '<div class="of-acc-acts">' +
+              '<div class="cfg-op-acts">' +
                 '<button type="button" class="btn btn-brand btn-sm" data-of-sync-inv="' + esc(inv.id) + '">' + (isLinked ? 'Atualizar Caixinha' : 'Sincronizar em Caixinha') + '</button>' +
                 '<button type="button" class="btn btn-red btn-sm" data-of-del-inv="' + esc(inv.id) + '">Remover</button>' +
               '</div>' +
@@ -6573,66 +6566,43 @@
       }
     }
 
-    // 3. Empréstimos
+    // 3. Contratos de empréstimo (overrides — modo operacional compacto, SEM destaque de saldo devedor e SEM barra de quitação)
     const existingRuleIds = new Set(
       ((b.getState && Array.isArray(b.getState().rules)) ? b.getState().rules : [])
         .map(function (r) { return String(r && r.id || ''); })
     );
     if (loanCountEl) {
-      loanCountEl.textContent = loans.length + ' contrato(s) ativo(s) • Saldo devedor ' + formatBRL(totalDebt);
+      loanCountEl.textContent = loans.length + ' contrato(s)';
     }
     if (loanListEl) {
       if (!loans.length) {
         loanListEl.innerHTML =
           '<div class="of-empty">' +
-            'Nenhum empréstimo ou financiamento ativo registrado.<br>' +
-            'Quando existir no <strong>Meu Pluggy</strong> ou <strong>Sandbox</strong>, você poderá acompanhar parcelas pagas e importar vencimentos no fluxo.' +
+            'Nenhum contrato de empréstimo ativo registrado.<br>' +
+            'Quando sincronizado, edite o valor da parcela aqui ou diretamente em <strong>Mês a Mês</strong>.' +
           '</div>';
       } else {
         loanListEl.innerHTML = loans.map(function (ln) {
-          const pct = ln.totalInstallments > 0
-            ? (Math.max(0, Math.min(100, Math.round((ln.paidInstallments / ln.totalInstallments) * 100))) || 0)
-            : 0;
           const isImported = existingRuleIds.has(String(ln.ruleId || ''));
           const srcKind = ln.installmentSource || 'estimated';
           const srcBadgeCls = srcKind === 'manual' ? 'of-badge-purple' : (srcKind === 'releases' ? 'of-badge-green' : 'of-badge-amber');
           const srcBadgeLbl = ln.installmentSourceLabel || (srcKind === 'manual' ? 'Manual' : (srcKind === 'releases' ? 'Real / releases' : '~ Estimado'));
           return (
-            '<div class="of-acc-card">' +
-              '<div>' +
-                '<div class="of-acc-top">' +
-                  '<div>' +
-                    '<div class="of-acc-bank">' + esc(ln.name) + '</div>' +
-                    '<div class="of-acc-sub">' + esc(ln.institution) + '</div>' +
-                  '</div>' +
-                  (ln.cetAnnual
-                    ? '<span class="of-badge of-badge-amber">CET ' + esc(String(ln.cetAnnual).replace('.', ',')) + '% a.a.</span>'
-                    : '<span class="of-badge of-badge-muted">' + esc(srcLabels[ln.source] || 'Contrato') + '</span>') +
-                '</div>' +
-                '<div class="of-acc-bal c-red" style="margin-top:8px">' + esc(formatBRL(ln.outstandingBalance)) + '</div>' +
-                '<div class="of-loan-prog" role="progressbar" aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100">' +
-                  '<div class="of-loan-prog-fill" style="width:' + pct + '%"></div>' +
-                '</div>' +
-                '<div class="of-tx-meta" style="margin-top:6px">' +
+            '<div class="cfg-op-row">' +
+              '<div class="cfg-op-info">' +
+                '<div class="cfg-op-title">' +
+                  '<strong>' + esc(ln.name) + '</strong>' +
                   '<span class="of-badge ' + srcBadgeCls + '">' + esc(srcBadgeLbl) + '</span>' +
-                  (ln.installmentAmount > 0 ? '<span class="of-badge of-badge-muted">Parcela: ' + esc(formatBRL(ln.installmentAmount)) + '</span>' : '') +
                 '</div>' +
-                '<div class="of-acc-meta" style="margin-top:4px">' +
-                  esc(
-                    (ln.totalInstallments > 0
-                      ? (ln.paidInstallments + '/' + ln.totalInstallments + ' pagas (' + ln.remainingInstallments + ' restantes)')
-                      : (ln.remainingInstallments + ' parcela(s) restante(s)')) +
-                    ' • Próx. venc.: ' + formatDateBR(ln.nextDueDate)
-                  ) +
+                '<div class="cfg-op-meta">' +
+                  esc([
+                    ln.institution || 'Instituição',
+                    ln.installmentAmount > 0 ? ('Parcela: ' + formatBRL(ln.installmentAmount)) : 'Parcela não definida',
+                    ln.nextDueDate ? ('Próx. venc.: ' + formatDateBR(ln.nextDueDate)) : ''
+                  ].filter(Boolean).join(' • ')) +
                 '</div>' +
-                (ln.pastDueInstallments > 0
-                  ? '<div class="of-tx-meta" style="margin-top:4px"><span class="of-badge of-badge-red">' + esc(ln.pastDueInstallments + ' parcela(s) em atraso') + '</span></div>'
-                  : '') +
-                (Array.isArray(ln.balloonPayments) && ln.balloonPayments.length > 0
-                  ? '<div class="of-acc-meta" style="margin-top:4px">' + esc(ln.balloonPayments.length + ' parcela(s) balão futura(s)') + '</div>'
-                  : '') +
               '</div>' +
-              '<div class="of-acc-acts">' +
+              '<div class="cfg-op-acts">' +
                 '<button type="button" class="btn btn-sm" data-of-edit-loan="' + esc(ln.id) + '">✎ Editar Parcela</button>' +
                 '<button type="button" class="btn btn-brand btn-sm" data-of-import-loan="' + esc(ln.id) + '">' + (isImported ? 'Atualizar Parcelas' : 'Importar Parcelas') + '</button>' +
                 '<button type="button" class="btn btn-red btn-sm" data-of-del-loan="' + esc(ln.id) + '">Remover</button>' +
@@ -6641,6 +6611,26 @@
           );
         }).join('');
       }
+    }
+
+    // Grupo 6: Diagnóstico técnico local
+    if (diagEl) {
+      const finState = b.getState ? b.getState() : null;
+      const rulesCount = (finState && Array.isArray(finState.rules)) ? finState.rules.length : 0;
+      const cxCount = (finState && Array.isArray(finState.caixinhas)) ? finState.caixinhas.length : 0;
+      const sheetsInfo = typeof b.getSheetsSyncInfo === 'function' ? b.getSheetsSyncInfo() : null;
+      const lastPluggyTxt = ofState.lastSyncAt ? formatFullDateTimeBR(ofState.lastSyncAt) : 'nunca';
+      const lastLocalTxt = ofState.lastBalanceImportAt ? formatFullDateTimeBR(ofState.lastBalanceImportAt) : 'nunca';
+      const lastSheetsTxt = (sheetsInfo && sheetsInfo.lastSync) ? formatFullDateTimeBR(sheetsInfo.lastSync) : 'nunca';
+      diagEl.innerHTML =
+        '<div class="cfg-diag-grid">' +
+          '<div><span>Lançamentos locais:</span> <strong class="cv-num">' + esc(String(rulesCount)) + '</strong></div>' +
+          '<div><span>Caixinhas:</span> <strong class="cv-num">' + esc(String(cxCount)) + '</strong></div>' +
+          '<div><span>Contas / Cartões:</span> <strong class="cv-num">' + esc(visibleAccounts.length + ' / ' + creditCards.length) + '</strong></div>' +
+          '<div><span>Empréstimos / Invest.:</span> <strong class="cv-num">' + esc(loans.length + ' / ' + investments.length) + '</strong></div>' +
+          '<div><span>Último sync Pluggy:</span> <strong>' + esc(lastPluggyTxt) + '</strong></div>' +
+          '<div><span>Último extrato / Sheets:</span> <strong>' + esc(lastLocalTxt + ' • ' + lastSheetsTxt) + '</strong></div>' +
+        '</div>';
     }
   }
 
@@ -7584,6 +7574,42 @@
           saveOfState();
           render();
         }
+      });
+    }
+
+    const btnCfgSheets = document.getElementById('btnCfgSheets');
+    if (btnCfgSheets) {
+      btnCfgSheets.addEventListener('click', function () {
+        const syncBtnEl = document.getElementById('btnSync');
+        if (syncBtnEl) syncBtnEl.click();
+      });
+    }
+
+    const btnCfgBackup = document.getElementById('btnCfgBackup');
+    if (btnCfgBackup) {
+      btnCfgBackup.addEventListener('click', function () {
+        const targetOrigin = (window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
+        if (window.parent && window.parent !== window && typeof window.parent.postMessage === 'function') {
+          try {
+            window.parent.postMessage({ type: 'cv-open-backup' }, targetOrigin);
+            return;
+          } catch (e) {}
+        }
+        showLocalFeedback('ok', 'Abra o painel principal do Controle Vida para exportar ou restaurar o Backup JSON.');
+      });
+    }
+
+    const btnCfgUpdate = document.getElementById('btnCfgUpdate');
+    if (btnCfgUpdate) {
+      btnCfgUpdate.addEventListener('click', function () {
+        const targetOrigin = (window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
+        if (window.parent && window.parent !== window && typeof window.parent.postMessage === 'function') {
+          try {
+            window.parent.postMessage({ type: 'cv-open-update' }, targetOrigin);
+            return;
+          } catch (e) {}
+        }
+        showLocalFeedback('ok', 'Versão instalada: v1.0.7. Abra o painel principal do Controle Vida para verificar atualizações.');
       });
     }
 

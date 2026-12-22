@@ -445,15 +445,22 @@
     };
   }
 
-  function computeCardBillProjections(stateObj, ofDataObj, startYmArg, endYmArg, todayStrArg){
+  function computeCardBillProjections(stateObj, ofDataObj, startYmArg, endYmArg, todayStrArg, opts){
     let startYm = startYmArg;
     let endYm = endYmArg;
     let todayStr = todayStrArg;
-    // Permite chamada simplificada computeCardBillProjections(state, ofData, targetYm, todayStr)
-    if (typeof endYmArg === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(endYmArg) && !todayStrArg){
+    let options = opts;
+    // Suportar opts no 5º arg quando todayStrArg for omitido
+    if (todayStrArg && typeof todayStrArg === 'object'){
+      options = todayStrArg;
+      todayStr = TODAY_STR;
+    }
+    // Permite chamada simplificada computeCardBillProjections(state, ofData, targetYm, todayStr[, opts])
+    if (typeof endYmArg === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(endYmArg) && (!todayStrArg || typeof todayStrArg === 'object')){
       todayStr = endYmArg;
       endYm = startYmArg;
     }
+    const includePaid = Boolean(options && options.includePaid === true);
     if (!startYm || !/^\d{4}-\d{2}$/.test(startYm)) return {};
     if (!endYm || !/^\d{4}-\d{2}$/.test(endYm)) endYm = startYm;
     if (!todayStr || !/^\d{4}-\d{2}-\d{2}$/.test(todayStr)) todayStr = TODAY_STR;
@@ -669,66 +676,344 @@
         : 0;
       const paidFromAccount = round2(cand.paidFromAccount || 0);
       const totalPaid = round2(Math.max(paidFromBills, paidFromAccount));
+      const baseMeta = {
+        ruleId: cand.sameMonthCount > 1
+          ? ('card_bill_auto_' + cand.brand + '_' + cand.dueDate)
+          : ('card_bill_auto_' + cand.brand + '_' + cand.dueYm),
+        pilar: 'saida',
+        desc: 'Fatura ' + cand.cardName,
+        day: parseInt(cand.dueDate.slice(8, 10), 10),
+        dateStr: cand.dueDate,
+        dueDate: cand.dueDate,
+        closeDate: cand.closeDate,
+        isInstallment: false,
+        isDailyAuto: false,
+        isCardBillAuto: true,
+        billBrand: cand.brand,
+        billTotal: cand.billTotal,
+        billPaid: totalPaid,
+        billSource: cand.source,
+        source: cand.source,
+        billCloseDate: cand.closeDate,
+        closingEstimated: Boolean(cand.cfg && cand.cfg.closingEstimated),
+        closingDay: (cand.cfg && cand.cfg.closingDay) || null,
+        dueDay: (cand.cfg && cand.cfg.dueDay) || null,
+        categoria: 'Cartão de Crédito',
+        cardName: cand.cardName,
+        freq: 'once'
+      };
 
-      if (totalPaid >= cand.billTotal - 0.01) return;
+      if (totalPaid >= cand.billTotal - 0.01){
+        if (!includePaid) return;
+        const paidItem = {
+          ...baseMeta,
+          amount: 0,
+          signed: 0,
+          badge: 'Paga',
+          billStatus: 'paid',
+          isPaid: true,
+          isOverdueUnreconciled: false,
+          status: 'pago'
+        };
+        if (!resultByMonth[cand.dueYm]) resultByMonth[cand.dueYm] = [];
+        resultByMonth[cand.dueYm].push(paidItem);
+        return;
+      }
 
       const restante = round2(cand.billTotal - totalPaid);
       if (restante <= 0.01) return;
 
-      // Se houve pagamento parcial mas já existe fatura fechada posterior (ciclo já rolou), não carregar saldo velho
+      // Se houve pagamento parcial mas já existe fatura fechada posterior (ciclo já rolou), não carregar saldo velho no fluxo
       if (totalPaid > 0.005){
         const hasNewerClosed = cand.cfg.bills.some(nb => nb && nb.dueDate > cand.dueDate && nb.closeDate && nb.closeDate <= todayStr) ||
           candidates.some(other => other.brand === cand.brand && other.dueDate > cand.dueDate && other.dueDate <= todayStr);
-        if (hasNewerClosed) return;
+        if (hasNewerClosed){
+          if (!includePaid) return;
+          const rolledStatus = cand.dueDate < todayStr ? 'overdue' : 'partial';
+          const rolledItem = {
+            ...baseMeta,
+            amount: restante,
+            signed: 0,
+            badge: rolledStatus === 'overdue' ? 'Vencida' : 'Saldo restante',
+            billStatus: rolledStatus,
+            isPaid: false,
+            isOverdueUnreconciled: cand.dueDate <= todayStr,
+            status: 'previsto'
+          };
+          if (!resultByMonth[cand.dueYm]) resultByMonth[cand.dueYm] = [];
+          resultByMonth[cand.dueYm].push(rolledItem);
+          return;
+        }
       }
 
       const isDueToday = cand.dueDate === todayStr;
       const isPastDue = cand.dueDate < todayStr;
       const isOverdue = isPastDue || isDueToday;
       let badge = 'Prevista';
+      let billStatus = 'forecast';
       if (isDueToday){
         badge = 'Vence hoje / pendente de conciliação';
+        billStatus = 'due_today';
       } else if (isPastDue){
         badge = 'Vencida / pendente de conciliação';
+        billStatus = 'overdue';
       } else if (totalPaid > 0.005){
         badge = 'Saldo restante';
+        billStatus = 'partial';
       } else if (cand.closeDate && cand.closeDate <= todayStr){
         badge = 'Fechada';
-      } else if (cand.source === 'pluggy' || cand.source === 'manual' || (cand.closeDate && cand.closeDate > todayStr && cand.dueYm <= ymAdd(todayYm, 1))){
+        billStatus = 'closed';
+      } else if (cand.source === 'pluggy' || cand.source === 'manual' || cand.source === 'currentBill' || (cand.closeDate && cand.closeDate > todayStr && cand.dueYm <= ymAdd(todayYm, 1))){
         badge = 'Aberta';
+        billStatus = 'open';
       }
 
       const item = {
-        ruleId: cand.sameMonthCount > 1
-          ? ('card_bill_auto_' + cand.brand + '_' + cand.dueDate)
-          : ('card_bill_auto_' + cand.brand + '_' + cand.dueYm),
-        pilar: 'saida',
-        desc: 'Fatura ' + cand.cardName,
+        ...baseMeta,
         amount: restante,
         signed: isOverdue ? 0 : -restante,
-        day: parseInt(cand.dueDate.slice(8, 10), 10),
-        dateStr: cand.dueDate,
         badge,
-        isInstallment: false,
-        isDailyAuto: false,
-        isCardBillAuto: true,
+        billStatus,
+        isPaid: false,
         isOverdueUnreconciled: isOverdue,
-        billBrand: cand.brand,
-        billTotal: cand.billTotal,
-        billPaid: totalPaid,
-        billSource: cand.source,
-        billCloseDate: cand.closeDate,
-        categoria: 'Cartão de Crédito',
-        cardName: cand.cardName,
-        status: 'previsto',
-        freq: 'once'
+        status: 'previsto'
       };
 
       if (!resultByMonth[cand.dueYm]) resultByMonth[cand.dueYm] = [];
       resultByMonth[cand.dueYm].push(item);
     });
 
+    Object.keys(resultByMonth).forEach(ymKey => {
+      resultByMonth[ymKey].sort((a, b) => {
+        const cmp = String(a.dueDate || a.dateStr || '').localeCompare(String(b.dueDate || b.dateStr || ''));
+        if (cmp !== 0) return cmp;
+        return String(a.cardName || '').localeCompare(String(b.cardName || ''));
+      });
+    });
+
     return resultByMonth;
+  }
+
+  function isLoanRecordSettled(ln){
+    if (!ln || typeof ln !== 'object') return true;
+    const st = stripAccents(String(ln.status || '')).toUpperCase().trim();
+    if (st && /^(PAID|PAID_OFF|SETTLED|CLOSED|LIQUIDATED|LIQUIDADO|QUITADO|ENCERRADO|CANCELLED|CANCELADO|FINISHED|COMPLETED)$/.test(st)){
+      return true;
+    }
+    const rawOut = ln.outstandingBalance;
+    if (rawOut !== null && rawOut !== undefined && rawOut !== '' && isFinite(Number(rawOut)) && Math.abs(Number(rawOut)) <= 0.005){
+      return true;
+    }
+    const totalInst = Math.max(0, parseInt(ln.totalInstallments, 10) || 0);
+    const paidInst = Math.max(0, parseInt(ln.paidInstallments, 10) || 0);
+    const remInst = Math.max(0, parseInt(ln.remainingInstallments, 10) || 0);
+    const pastDue = Math.max(0, parseInt(ln.pastDueInstallments, 10) || 0);
+    if (totalInst > 0 && paidInst >= totalInst) return true;
+    if (ln.remainingInstallments !== null && ln.remainingInstallments !== undefined && remInst === 0 && pastDue === 0) return true;
+    return false;
+  }
+
+  function computeMonthlyLoansSummary(stateObj, ofDataObj, targetYm){
+    const ym = (typeof targetYm === 'string' && /^\d{4}-\d{2}$/.test(targetYm)) ? targetYm : viewYm;
+    const emptyRes = {
+      ym,
+      items: [],
+      totalMonthInstallments: 0,
+      includedTotal: 0,
+      informativeTotal: 0,
+      totalOutstandingDebt: 0,
+      additionalCashImpact: 0
+    };
+    if (!ofDataObj || typeof ofDataObj !== 'object') return emptyRes;
+    const loans = Array.isArray(ofDataObj.loans) ? ofDataObj.loans : [];
+    if (!loans.length) return emptyRes;
+    const loanOverrides = (ofDataObj.loanOverrides && typeof ofDataObj.loanOverrides === 'object') ? ofDataObj.loanOverrides : {};
+
+    const rules = Array.isArray(stateObj && stateObj.rules) ? stateObj.rules : [];
+    const monthOutOccs = [];
+    rules.forEach(rule => {
+      if (!rule || (rule.pilar !== 'saida' && rule.pilar !== 'diario')) return;
+      const occ = getRuleOccurrenceForMonth(rule, ym);
+      if (occ && occ.amount > 0.005){
+        monthOutOccs.push({ rule, occ });
+      }
+    });
+
+    const [ty, tm] = ym.split('-').map(Number);
+    const maxD = daysInMonth(ym);
+    const ofApi = getOfApi();
+    const candidates = [];
+
+    loans.forEach(ln => {
+      if (isLoanRecordSettled(ln)) return;
+
+      const linkedEntry = ln.ruleId ? (monthOutOccs.find(e => e.rule && e.rule.id === ln.ruleId) || null) : null;
+      const nextDueStr = /^\d{4}-\d{2}-\d{2}$/.test(String(ln.nextDueDate || '')) ? String(ln.nextDueDate) : '';
+      const totalInst = Math.max(0, parseInt(ln.totalInstallments, 10) || 0);
+      const paidInst = Math.max(0, parseInt(ln.paidInstallments, 10) || 0);
+      const remInst = Math.max(0, parseInt(ln.remainingInstallments, 10) || 0);
+      const pastDue = Math.max(0, parseInt(ln.pastDueInstallments, 10) || 0);
+      const outstandingBalance = round2(Math.abs(Number(ln.outstandingBalance) || 0));
+
+      let inSchedule = false;
+      let monthOffset = 0;
+      let dueDate = '';
+      if (nextDueStr){
+        const startYm = nextDueStr.slice(0, 7);
+        const [sy, sm] = startYm.split('-').map(Number);
+        monthOffset = (ty - sy) * 12 + (tm - sm);
+        const effRem = remInst > 0 ? remInst : (pastDue > 0 || outstandingBalance > 0.005 ? 1 : 0);
+        if (monthOffset >= 0 && monthOffset < effRem){
+          inSchedule = true;
+          const anchorDay = parseInt(nextDueStr.slice(8, 10), 10) || 1;
+          dueDate = toDateStr(ty, tm, Math.min(anchorDay, maxD));
+        }
+      }
+      if (!dueDate && linkedEntry){
+        dueDate = linkedEntry.occ.dateStr;
+      }
+
+      const balloonsInMonth = (Array.isArray(ln.balloonPayments) ? ln.balloonPayments : [])
+        .filter(bp => bp && /^\d{4}-\d{2}-\d{2}$/.test(String(bp.dueDate || '')) && String(bp.dueDate).slice(0, 7) === ym && Number(bp.amount) > 0.005)
+        .map(bp => ({ dueDate: String(bp.dueDate), amount: round2(Math.abs(Number(bp.amount))) }));
+      const balloonMonthTotal = round2(balloonsInMonth.reduce((acc, bp) => acc + bp.amount, 0));
+
+      if (!inSchedule && !linkedEntry && !balloonsInMonth.length) return;
+      if (!dueDate && balloonsInMonth.length) dueDate = balloonsInMonth[0].dueDate;
+
+      // Prioridade estrita da parcela: loanOverrides -> ln.installmentAmount -> fallback resolveLoanInstallmentAmount
+      const ovObj = ln.id && loanOverrides[ln.id] && typeof loanOverrides[ln.id] === 'object' ? loanOverrides[ln.id] : null;
+      const ovVal = ovObj && ovObj.installmentAmount != null ? round2(Math.abs(Number(ovObj.installmentAmount))) : 0;
+      const lnVal = ln.installmentAmount != null && isFinite(Number(ln.installmentAmount)) ? round2(Math.abs(Number(ln.installmentAmount))) : 0;
+
+      let installmentAmount = 0;
+      let installmentSource = 'estimated';
+      let installmentSourceLabel = '~ Estimado';
+
+      if (ovVal > 0.005){
+        installmentAmount = ovVal;
+        installmentSource = 'manual';
+        installmentSourceLabel = 'Manual';
+      } else if (lnVal > 0.005){
+        installmentAmount = lnVal;
+        installmentSource = ln.installmentSource || 'estimated';
+        installmentSourceLabel = ln.installmentSourceLabel ||
+          (installmentSource === 'manual' ? 'Manual' : (installmentSource === 'releases' ? 'Real / releases' : '~ Estimado'));
+      } else if (ofApi && typeof ofApi.resolveLoanInstallmentAmount === 'function'){
+        const resolved = ofApi.resolveLoanInstallmentAmount(ln, null);
+        if (resolved && Number(resolved.amount) > 0.005){
+          installmentAmount = round2(Math.abs(Number(resolved.amount)));
+          installmentSource = resolved.source || 'estimated';
+          installmentSourceLabel = resolved.sourceLabel || (installmentSource === 'releases' ? 'Real / releases' : '~ Estimado');
+        }
+      }
+
+      const regularDue = (inSchedule || linkedEntry) ? installmentAmount : 0;
+      const monthAmount = round2(regularDue + balloonMonthTotal);
+      if (monthAmount <= 0.005) return;
+
+      let installmentLabel = '';
+      if (totalInst > 0 && (inSchedule || linkedEntry)){
+        const curNum = Math.min(totalInst, Math.max(1, paidInst + 1 + Math.max(0, monthOffset)));
+        installmentLabel = `${curNum}/${totalInst}`;
+      } else if (remInst > 0 && (inSchedule || linkedEntry)){
+        installmentLabel = `${Math.max(1, remInst - Math.max(0, monthOffset))} rest.`;
+      }
+
+      candidates.push({
+        id: String(ln.id || ''),
+        ruleId: String(ln.ruleId || ''),
+        name: String(ln.name || 'Empréstimo'),
+        institution: String(ln.institution || ''),
+        dueDate: dueDate || toDateStr(ty, tm, 1),
+        amount: monthAmount,
+        installmentAmount: regularDue > 0.005 ? regularDue : installmentAmount,
+        balloonMonthTotal,
+        balloonsInMonth,
+        allBalloons: Array.isArray(ln.balloonPayments) ? ln.balloonPayments : [],
+        installmentSource,
+        installmentSourceLabel,
+        installmentLabel,
+        totalInstallments: totalInst,
+        paidInstallments: paidInst,
+        remainingInstallments: remInst,
+        pastDueInstallments: pastDue,
+        outstandingBalance,
+        cetAnnual: ln.cetAnnual != null ? Number(ln.cetAnnual) : null,
+        includedInOutflows: false,
+        matchedRuleId: '',
+        matchType: 'none'
+      });
+    });
+
+    // Match 1-para-1 em 2 passes: (1) exato por ruleId; (2) semântico por valor <= 0.05 + categoria/termo
+    const usedRuleIds = new Set();
+
+    // Passo 1: match exato por r.id === ln.ruleId
+    candidates.forEach(item => {
+      if (!item.ruleId) return;
+      const exact = monthOutOccs.find(e => e.rule && e.rule.id === item.ruleId && !usedRuleIds.has(e.rule.id));
+      if (exact){
+        usedRuleIds.add(exact.rule.id);
+        item.includedInOutflows = true;
+        item.matchedRuleId = exact.rule.id;
+        item.matchType = 'exact';
+      }
+    });
+
+    // Passo 2: match semântico 1-para-1 para não casados
+    const loanTermRe = /\b(emprest|financ|parcela|consignad|credito\s*pessoal|ccb|cdc|prestacao|loan)\b/i;
+    candidates.forEach(item => {
+      if (item.includedInOutflows) return;
+      const instNorm = stripAccents(item.institution || '').toLowerCase().trim();
+      const itemDay = parseInt(String(item.dueDate || '').slice(8, 10), 10) || 1;
+      const eligible = monthOutOccs.filter(e => {
+        if (!e.rule || usedRuleIds.has(e.rule.id)) return false;
+        const amtDiff = Math.min(
+          Math.abs(round2(e.occ.amount) - round2(item.installmentAmount)),
+          Math.abs(round2(e.occ.amount) - round2(item.amount))
+        );
+        if (amtDiff > 0.05) return false;
+        const catNorm = stripAccents(e.occ.categoria || '').toLowerCase().trim();
+        const descNorm = stripAccents(e.occ.desc || '').toLowerCase();
+        return catNorm === 'emprestimos' || loanTermRe.test(descNorm);
+      });
+      if (!eligible.length) return;
+      eligible.sort((a, b) => {
+        const aHasInst = instNorm && stripAccents(a.occ.desc || '').toLowerCase().includes(instNorm) ? 0 : 1;
+        const bHasInst = instNorm && stripAccents(b.occ.desc || '').toLowerCase().includes(instNorm) ? 0 : 1;
+        if (aHasInst !== bHasInst) return aHasInst - bHasInst;
+        const dA = Math.abs((a.occ.day || 1) - itemDay);
+        const dB = Math.abs((b.occ.day || 1) - itemDay);
+        return dA - dB;
+      });
+      const chosen = eligible[0];
+      usedRuleIds.add(chosen.rule.id);
+      item.includedInOutflows = true;
+      item.matchedRuleId = chosen.rule.id;
+      item.matchType = 'semantic';
+    });
+
+    candidates.sort((a, b) => {
+      const cmp = String(a.dueDate || '').localeCompare(String(b.dueDate || ''));
+      if (cmp !== 0) return cmp;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+
+    const totalMonthInstallments = round2(candidates.reduce((acc, it) => acc + it.amount, 0));
+    const includedTotal = round2(candidates.filter(it => it.includedInOutflows).reduce((acc, it) => acc + it.amount, 0));
+    const informativeTotal = round2(candidates.filter(it => !it.includedInOutflows).reduce((acc, it) => acc + it.amount, 0));
+    const totalOutstandingDebt = round2(candidates.reduce((acc, it) => acc + it.outstandingBalance, 0));
+
+    return {
+      ym,
+      items: candidates,
+      totalMonthInstallments,
+      includedTotal,
+      informativeTotal,
+      totalOutstandingDebt,
+      additionalCashImpact: 0
+    };
   }
 
   function simulateTimeline(customState, targetYm, minStartYm, ofDataOverride){
@@ -861,8 +1146,8 @@
       sub: 'Gerencie suas caixinhas, metas de reserva e lançamentos recorrentes.'
     },
     openfinance: {
-      title: 'Open Finance',
-      sub: 'Importe extratos OFX/CSV/JSON ou conecte seu Meu Pluggy com privacidade e conciliação de saldo.'
+      title: 'Ajustes',
+      sub: 'Sincronize contas e cartões (Meu Pluggy), concilie saldo real, importe extratos e gerencie backup e Google Sheets.'
     }
   };
 
@@ -1422,12 +1707,252 @@
     `;
   }
 
+  function formatShortDateBR(isoDate){
+    if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(String(isoDate))) return '—';
+    return String(isoDate).slice(8, 10) + '/' + String(isoDate).slice(5, 7);
+  }
+
+  function getConsolidatedRealBalanceFromOf(ofData){
+    const accs = Array.isArray(ofData && ofData.accounts) ? ofData.accounts : [];
+    const withBal = accs.filter(a => {
+      if (!a) return false;
+      const t = stripAccents(String(a.type || '')).toUpperCase();
+      const st = stripAccents(String(a.subtype || '')).toUpperCase();
+      if (t.includes('CREDIT') || t.includes('CARTAO') || st.includes('CREDIT') || st.includes('CARTAO')) return false;
+      return a.balance !== null && a.balance !== undefined && a.balance !== '' && isFinite(Number(a.balance));
+    });
+    if (!withBal.length) return { hasBalance: false, total: 0, count: 0 };
+    return {
+      hasBalance: true,
+      total: round2(withBal.reduce((acc, a) => acc + Number(a.balance), 0)),
+      count: withBal.length
+    };
+  }
+
+  const RES_BILL_STATUS_UI = {
+    paid:      { label: '✓ Paga',           cls: 'st-ok' },
+    partial:   { label: '◐ Saldo restante', cls: 'st-warn' },
+    overdue:   { label: '⚠ Vencida',        cls: 'st-danger' },
+    due_today: { label: '⏱ Vence hoje',     cls: 'st-warn' },
+    closed:    { label: '● Fechada',        cls: 'st-info' },
+    open:      { label: '○ Aberta',         cls: 'st-info' },
+    forecast:  { label: '◌ Prevista',       cls: 'st-muted' }
+  };
+
+  function renderResumoReconcileStrip(ofData){
+    const stripEl = document.getElementById('resReconcileStrip');
+    if (!stripEl) return;
+    if (viewYm !== CURRENT_YM){
+      stripEl.hidden = true;
+      stripEl.innerHTML = '';
+      return;
+    }
+    const cons = getConsolidatedRealBalanceFromOf(ofData);
+    if (!cons.hasBalance){
+      stripEl.hidden = true;
+      stripEl.innerHTML = '';
+      return;
+    }
+    const todayProj = getTodayProjectedBalance();
+    const delta = round2(cons.total - todayProj);
+    if (Math.abs(delta) <= 1.00){
+      stripEl.hidden = true;
+      stripEl.innerHTML = '';
+      return;
+    }
+    stripEl.hidden = false;
+    stripEl.innerHTML = `
+      <div class="res-reconcile-txt">
+        <span class="res-st-pill st-warn">⚠ Conciliação pendente</span>
+        <span>Diferença entre saldo real (<strong class="cv-num">${escapeHtml(formatBRL(cons.total))}</strong>) e previsto hoje (<strong class="cv-num">${escapeHtml(formatBRL(todayProj))}</strong>): <strong class="cv-num">${escapeHtml(formatSignedBRL(delta))}</strong></span>
+      </div>
+      <button type="button" class="btn btn-sm res-reconcile-btn" data-goto-reconcile="1">Conciliar em Ajustes</button>
+    `;
+  }
+
+  function renderResumoBillsCard(ofData){
+    const el = document.getElementById('resCardBills');
+    if (!el) return;
+    const billsMap = computeCardBillProjections(state, ofData, viewYm, viewYm, TODAY_STR, { includePaid: true });
+    const monthBills = Array.isArray(billsMap[viewYm]) ? billsMap[viewYm] : [];
+
+    const totalBills = round2(monthBills.reduce((acc, b) => acc + (Number(b.billTotal) || 0), 0));
+    const totalPaid = round2(monthBills.reduce((acc, b) => acc + Math.min(Number(b.billTotal) || 0, Number(b.billPaid) || 0), 0));
+    const totalRemaining = round2(Math.max(0, totalBills - totalPaid));
+
+    // Máximo 1 nudge contextual compacto para fechamento estimado ou Porto sem datas
+    const pendingBrands = [];
+    OWN_CARD_BRAND_KEYS.forEach(br => {
+      const cfg = resolveBrandCycleConfig(br, ofData);
+      if (br === 'porto'){
+        if (!cfg.closingDay || !cfg.dueDay){
+          pendingBrands.push(cfg.cardName);
+        }
+      } else if (cfg.closingEstimated || (cfg.syncedCard && (!cfg.closingDay || !cfg.dueDay))){
+        pendingBrands.push(cfg.cardName);
+      }
+    });
+
+    const nudgeHtml = pendingBrands.length > 0 ? `
+      <div class="res-nudge" role="status">
+        <span class="res-nudge-txt">Datas estimadas ou ausentes: <strong>${escapeHtml(pendingBrands.join(', '))}</strong></span>
+        <button type="button" class="btn btn-sm res-nudge-btn" data-open-card-cycles="">⚙ Configurar datas</button>
+      </div>
+    ` : '';
+
+    const srcLabels = {
+      pluggy: 'Pluggy (/bills)',
+      manual: 'Fatura manual',
+      calc: 'Compras do ciclo',
+      currentBill: 'Fatura atual (API)'
+    };
+
+    const rowsHtml = monthBills.length > 0 ? `<div class="res-list">${monthBills.map(b => {
+      const brandKey = b.billBrand || resolveCardBrand(b.cardName || '');
+      const cardDisplay = cleanCardNameLabel(b.cardName) || CARD_BRAND_NAMES[brandKey] || 'Cartão';
+      const stUi = RES_BILL_STATUS_UI[b.billStatus] || RES_BILL_STATUS_UI.forecast;
+      const totalAmt = round2(Number(b.billTotal) || 0);
+      const paidAmt = round2(Math.min(totalAmt, Math.max(0, Number(b.billPaid) || 0)));
+      const remAmt = round2(Math.max(0, totalAmt - paidAmt));
+      const isPartialBar = paidAmt > 0.005 && paidAmt < totalAmt - 0.01;
+      const paidPct = isPartialBar ? Math.max(2, Math.min(98, Math.round((paidAmt / totalAmt) * 100))) : 0;
+      const showGear = Boolean(b.closingEstimated || !b.closingDay || !b.dueDay || brandKey === 'porto');
+      const dueShort = formatShortDateBR(b.dueDate || b.dateStr);
+      const closeShort = b.closeDate ? formatShortDateBR(b.closeDate) : (b.closingDay ? ('dia ' + b.closingDay) : 'não informado');
+      const srcTxt = srcLabels[b.source || b.billSource] || 'Ciclo do cartão';
+
+      return `
+        <div class="res-row res-bill-row" data-card-brand="${escapeHtml(brandKey)}">
+          <div class="res-row-main">
+            <div class="res-row-left">
+              <div class="res-row-title-line">
+                <span class="card-pill cc-pill res-brand-pill" data-card-brand="${escapeHtml(brandKey)}">💳 ${escapeHtml(cardDisplay)}</span>
+                <span class="res-st-pill ${escapeHtml(stUi.cls)}">${escapeHtml(stUi.label)}</span>
+              </div>
+              <div class="res-row-meta">
+                <span>Venc. ${escapeHtml(dueShort)}</span>
+                ${b.closingEstimated ? '<span class="res-est-tag">~ Fechamento estimado</span>' : ''}
+              </div>
+            </div>
+            <div class="res-row-right">
+              <strong class="res-row-val cv-num">${escapeHtml(formatBRL(totalAmt))}</strong>
+              ${showGear ? `<button type="button" class="res-icon-btn" data-open-card-cycles="${escapeHtml(brandKey)}" title="Configurar datas de ${escapeHtml(cardDisplay)}" aria-label="Configurar datas de ${escapeHtml(cardDisplay)}">⚙</button>` : ''}
+            </div>
+          </div>
+          ${isPartialBar ? `
+            <div class="res-pay-wrap">
+              <div class="res-pay-bar" role="progressbar" aria-valuenow="${paidPct}" aria-valuemin="0" aria-valuemax="100">
+                <div class="res-pay-fill" style="width:${paidPct}%"></div>
+              </div>
+              <div class="res-pay-txt cv-num">Pago ${escapeHtml(formatBRL(paidAmt))} de ${escapeHtml(formatBRL(totalAmt))} &bull; Resta ${escapeHtml(formatBRL(remAmt))}</div>
+            </div>
+          ` : ''}
+          <details class="res-details">
+            <summary>Detalhes da fatura</summary>
+            <div class="res-details-body">
+              <div><span>Fechamento:</span> <strong>${escapeHtml(closeShort)}${b.closingEstimated ? ' (~ estimado)' : ''}</strong></div>
+              <div><span>Origem:</span> <strong>${escapeHtml(srcTxt)}</strong></div>
+              <div><span>Total / Pago / Resta:</span> <strong class="cv-num">${escapeHtml(formatBRL(totalAmt))} / ${escapeHtml(formatBRL(paidAmt))} / ${escapeHtml(formatBRL(remAmt))}</strong></div>
+            </div>
+          </details>
+        </div>
+      `;
+    }).join('')}</div>` : `
+      <div class="res-empty">
+        <p>Nenhuma fatura prevista para <strong>${escapeHtml(formatMonthShort(viewYm))}</strong>.</p>
+        <button type="button" class="btn btn-sm" data-open-card-cycles="">⚙ Configurar ciclos</button>
+      </div>
+    `;
+
+    el.innerHTML = `
+      <div class="res-card-head">
+        <div>
+          <h2><span>Faturas do Mês</span> <span class="res-month-pill">${escapeHtml(formatMonthShort(viewYm))}</span></h2>
+          ${monthBills.length > 0 ? `<div class="res-head-sub cv-num">Resta <strong>${escapeHtml(formatBRL(totalRemaining))}</strong> &bull; Pago <strong>${escapeHtml(formatBRL(totalPaid))}</strong></div>` : '<div class="res-head-sub">Competência por data de vencimento</div>'}
+        </div>
+        <div class="res-head-total">
+          <strong class="res-total cv-num">${escapeHtml(formatBRL(totalBills))}</strong>
+        </div>
+      </div>
+      ${nudgeHtml}
+      ${rowsHtml}
+    `;
+  }
+
+  function renderResumoLoansCard(ofData){
+    const el = document.getElementById('resMonthlyLoans');
+    if (!el) return;
+    const summary = computeMonthlyLoansSummary(state, ofData, viewYm);
+    const items = summary.items;
+
+    const rowsHtml = items.length > 0 ? `<div class="res-list">${items.map(it => {
+      const dueShort = formatShortDateBR(it.dueDate);
+      const srcCls = it.installmentSource === 'manual' ? 'st-info' : (it.installmentSource === 'releases' ? 'st-ok' : 'st-warn');
+      const countBadge = it.includedInOutflows
+        ? '<span class="res-st-pill st-ok">✓ Incluso em Saídas</span>'
+        : '<span class="res-st-pill st-info">ⓘ Informativo</span>';
+      const progressTxt = it.totalInstallments > 0
+        ? `${it.paidInstallments}/${it.totalInstallments} pagas (${it.remainingInstallments} restantes)`
+        : `${it.remainingInstallments} parcela(s) restante(s)`;
+
+      return `
+        <div class="res-row res-loan-row">
+          <div class="res-row-main">
+            <div class="res-row-left">
+              <div class="res-row-title-line">
+                <strong class="res-loan-name">${escapeHtml(it.name)}</strong>
+                ${countBadge}
+              </div>
+              <div class="res-row-meta">
+                ${it.institution ? `<span>${escapeHtml(it.institution)}</span>` : ''}
+                ${it.installmentLabel ? `<span>Parcela ${escapeHtml(it.installmentLabel)}</span>` : ''}
+                <span>Venc. ${escapeHtml(dueShort)}</span>
+                <span class="res-st-pill ${escapeHtml(srcCls)}">${escapeHtml(it.installmentSourceLabel)}</span>
+              </div>
+            </div>
+            <div class="res-row-right">
+              <strong class="res-row-val cv-num">${escapeHtml(formatBRL(it.amount))}</strong>
+              <button type="button" class="res-icon-btn" data-open-edit-loan="${escapeHtml(it.id)}" title="Editar parcela de ${escapeHtml(it.name)}" aria-label="Editar parcela de ${escapeHtml(it.name)}">✎</button>
+            </div>
+          </div>
+          <details class="res-details">
+            <summary>Saldo devedor &amp; detalhes</summary>
+            <div class="res-details-body">
+              <div><span>Saldo devedor:</span> <strong class="cv-num">${escapeHtml(formatBRL(it.outstandingBalance))}</strong> <span class="res-muted-tag">Fora da soma do mês</span></div>
+              <div><span>Progresso:</span> <strong>${escapeHtml(progressTxt)}</strong></div>
+              ${it.cetAnnual ? `<div><span>CET anual:</span> <strong class="cv-num">${escapeHtml(String(it.cetAnnual).replace('.', ','))}% a.a.</strong></div>` : ''}
+              ${it.allBalloons && it.allBalloons.length > 0 ? `<div><span>Parcelas balão:</span> <strong>${it.allBalloons.length} futura(s)${it.balloonMonthTotal > 0 ? (' • ' + escapeHtml(formatBRL(it.balloonMonthTotal)) + ' neste mês') : ''}</strong></div>` : ''}
+            </div>
+          </details>
+        </div>
+      `;
+    }).join('')}</div>` : `
+      <div class="res-empty">
+        <p>Nenhuma parcela de empréstimo prevista para <strong>${escapeHtml(formatMonthShort(viewYm))}</strong>.</p>
+      </div>
+    `;
+
+    el.innerHTML = `
+      <div class="res-card-head">
+        <div>
+          <h2><span>Empréstimos do Mês</span> <span class="res-month-pill">${escapeHtml(formatMonthShort(viewYm))}</span></h2>
+          <div class="res-head-sub">Não altera saldo adicional (R$ 0,00)</div>
+        </div>
+        <div class="res-head-total">
+          <strong class="res-total cv-num">${escapeHtml(formatBRL(summary.totalMonthInstallments))}</strong>
+        </div>
+      </div>
+      ${rowsHtml}
+    `;
+  }
+
   function renderResumoTab(timeline){
     const mData = timeline[viewYm];
     const perf = mData.closing - mData.opening;
     const custoVida = mData.sumSaidas + mData.sumDiarios;
     const diasMes = daysInMonth(viewYm);
     const diarioMedio = mData.sumDiarios / diasMes;
+    const ofData = readOpenFinanceData();
 
     document.getElementById('resumoKpis').innerHTML = `
       <div class="kpi">
@@ -1435,19 +1960,23 @@
           <div class="k-lbl">Saldo Inicial</div>
           <button type="button" class="k-edit-btn" data-edit-opening="1" title="Definir saldo inicial deste mês">✎ Editar</button>
         </div>
-        <div class="k-val ${mData.opening < 0 ? 'c-red' : ''}">${formatBRL(mData.opening)}</div>
+        <div class="k-val cv-num ${mData.opening < 0 ? 'c-red' : ''}">${formatBRL(mData.opening)}</div>
         <div class="k-sub">${getOpeningSubtitle(viewYm)}</div>
       </div>
-      <div class="kpi"><div class="k-lbl">Saldo Previsto no Fim</div><div class="k-val ${mData.closing >= 0 ? 'c-green' : 'c-red'}">${formatBRL(mData.closing)}</div></div>
-      <div class="kpi"><div class="k-lbl">Performance do Mês</div><div class="k-val ${perf >= 0 ? 'c-green' : 'c-red'}">${formatSignedBRL(perf)}</div></div>
-      <div class="kpi"><div class="k-lbl">Economizado no Mês</div><div class="k-val c-amber">${formatBRL(mData.sumEconomias)}</div></div>
+      <div class="kpi"><div class="k-lbl">Saldo Previsto no Fim</div><div class="k-val cv-num ${mData.closing >= 0 ? 'c-green' : 'c-red'}">${formatBRL(mData.closing)}</div></div>
+      <div class="kpi"><div class="k-lbl">Performance do Mês</div><div class="k-val cv-num ${perf >= 0 ? 'c-green' : 'c-red'}">${formatSignedBRL(perf)}</div></div>
+      <div class="kpi"><div class="k-lbl">Economizado no Mês</div><div class="k-val cv-num c-amber">${formatBRL(mData.sumEconomias)}</div></div>
       <div class="kpi">
         <div class="k-lbl">Custo de Vida Total</div>
-        <div class="k-val c-red">${formatBRL(custoVida)}</div>
-        ${mData.sumCartao > 0 ? `<div class="k-sub c-cc">💳 Cartão no mês: ${formatBRL(mData.sumCartao)}</div>` : ''}
+        <div class="k-val cv-num c-red">${formatBRL(custoVida)}</div>
+        ${mData.sumCartao > 0 ? `<div class="k-sub c-cc cv-num">💳 Cartão no mês: ${formatBRL(mData.sumCartao)}</div>` : ''}
       </div>
-      <div class="kpi"><div class="k-lbl">Diário Médio</div><div class="k-val c-purple">${formatBRL(diarioMedio)}/dia</div></div>
+      <div class="kpi"><div class="k-lbl">Diário Médio</div><div class="k-val cv-num c-purple">${formatBRL(diarioMedio)}/dia</div></div>
     `;
+
+    renderResumoReconcileStrip(ofData);
+    renderResumoBillsCard(ofData);
+    renderResumoLoansCard(ofData);
 
     const list12 = [];
     for (let i = 0; i < 12; i++){
@@ -1458,11 +1987,11 @@
     document.getElementById('tbodyMeses').innerHTML = list12.map(m => `
       <tr data-jump-ym="${m.ym}">
         <td>${formatMonthFull(m.ym)}</td>
-        <td>${formatBRL(m.opening)}</td>
-        <td class="c-green">${formatBRL(m.sumEntradas)}</td>
-        <td class="c-red">${formatBRL(m.sumSaidas + m.sumDiarios)}</td>
-        <td class="c-amber">${formatBRL(m.sumEconomias)}</td>
-        <td class="${m.closing >= 0 ? 'c-green' : 'c-red'}" style="font-weight:700">${formatBRL(m.closing)}</td>
+        <td class="cv-num">${formatBRL(m.opening)}</td>
+        <td class="c-green cv-num">${formatBRL(m.sumEntradas)}</td>
+        <td class="c-red cv-num">${formatBRL(m.sumSaidas + m.sumDiarios)}</td>
+        <td class="c-amber cv-num">${formatBRL(m.sumEconomias)}</td>
+        <td class="${m.closing >= 0 ? 'c-green' : 'c-red'} cv-num" style="font-weight:700">${formatBRL(m.closing)}</td>
       </tr>
     `).join('');
 
@@ -2471,12 +3000,39 @@
     const openCyclesBtn = e.target.closest('[data-open-card-cycles]');
     if (openCyclesBtn){
       const focusBrand = openCyclesBtn.dataset.openCardCycles || '';
-      document.getElementById('modalDay').classList.remove('open');
-      const ofTabBtn = document.querySelector('[data-tab="openfinance"]');
-      if (ofTabBtn) ofTabBtn.click();
+      const mdDay = document.getElementById('modalDay');
+      if (mdDay) mdDay.classList.remove('open');
       const api = getOfApi();
       if (api && typeof api.openCardCyclesModal === 'function'){
         api.openCardCyclesModal(focusBrand);
+      }
+      return;
+    }
+
+    const openEditLoanBtn = e.target.closest('[data-open-edit-loan]');
+    if (openEditLoanBtn){
+      const loanId = openEditLoanBtn.dataset.openEditLoan || '';
+      const mdDay = document.getElementById('modalDay');
+      if (mdDay) mdDay.classList.remove('open');
+      const api = getOfApi();
+      if (api && typeof api.openEditLoanModal === 'function'){
+        api.openEditLoanModal(loanId);
+      }
+      return;
+    }
+
+    const gotoRecBtn = e.target.closest('[data-goto-reconcile]');
+    if (gotoRecBtn){
+      const ofTabBtn = document.querySelector('[data-tab="openfinance"]');
+      if (ofTabBtn) ofTabBtn.click();
+      else {
+        activeTab = 'openfinance';
+        renderAll();
+      }
+      const recBtn = document.getElementById('btnOfReconcileAll');
+      if (recBtn){
+        try { if (typeof recBtn.scrollIntoView === 'function') recBtn.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (err) {}
+        try { if (typeof recBtn.focus === 'function') recBtn.focus(); } catch (err) {}
       }
       return;
     }
@@ -2723,6 +3279,12 @@
     if (st){
       st.textContent = syncStatusMsg;
       st.className = 'sy-stat' + (kind === 'ok' ? ' ok' : kind === 'err' ? ' err' : '');
+    }
+    const cfgPill = document.getElementById('cfgSheetsStatusPill');
+    if (cfgPill){
+      const pillTone = kind === 'ok' ? 'st-ok' : (kind === 'err' ? 'st-danger' : (kind === 'dirty' ? 'st-warn' : (kind === 'busy' ? 'st-info' : 'st-muted')));
+      cfgPill.className = 'cfg-pill ' + pillTone;
+      cfgPill.textContent = lbl || 'Não conectado';
     }
   }
 
@@ -3909,9 +4471,32 @@ function doPost(e) {
     TODAY_STR,
     CURRENT_YM,
     getViewYm: () => viewYm,
+    setViewYm: (ym) => {
+      if (typeof ym === 'string' && /^\d{4}-\d{2}$/.test(ym)){
+        viewYm = ym;
+        renderAll();
+      }
+    },
+    getActiveTab: () => activeTab,
+    setActiveTab: (tab) => {
+      if (!FIN_TAB_META[tab]) return;
+      activeTab = tab;
+      document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', t.dataset.tab === activeTab ? 'true' : 'false'));
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      const pEl = document.getElementById('panel-' + activeTab);
+      if (pEl) pEl.classList.add('active');
+      renderAll();
+    },
+    getSheetsSyncInfo: () => ({
+      connected: Boolean(readSyncUrl() && readSyncToken()),
+      lastSync: readLastSync(),
+      statusKind: syncStatusKind,
+      statusMsg: syncStatusMsg
+    }),
     round2,
     simulateTimeline,
     computeCardBillProjections,
+    computeMonthlyLoansSummary,
     isInvoicePaymentItem,
     detectInvoicePaymentBrand
   };
