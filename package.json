@@ -1,6 +1,6 @@
 {
   "name": "controle-vida",
-  "version": "1.0.5",
+  "version": "1.0.7",
   "description": "Controle Vida — Painel pessoal de Trabalho, Financeiro, Saúde, Metas e Notas (Web, Windows e Android)",
   "main": "desktop/main.js",
   "author": "Byleozovisk",

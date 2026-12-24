@@ -26,7 +26,7 @@
       <button class="tab" role="tab" aria-selected="true" data-tab="dia"><span class="tab-long">Previsão </span>Dia a Dia</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="resumo"><span class="tab-long">Resumo &amp; </span>Mês a Mês</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="economias">Economias</button>
-      <button class="tab" role="tab" aria-selected="false" data-tab="openfinance"><span class="tab-long">Open </span>Finance</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="openfinance">Ajustes</button>
     </div>
     <button type="button" class="sync-btn" id="btnSync" title="Sincronizar dados com Google Sheets">
       <span class="sdot" id="syncDot"></span>
@@ -120,6 +120,13 @@
   <section class="panel" id="panel-resumo">
     <div class="resumo-grid" id="resumoKpis"></div>
 
+    <div class="res-reconcile-strip" id="resReconcileStrip" hidden></div>
+
+    <div class="res-commit-grid">
+      <div class="card res-commit-card" id="resCardBills"></div>
+      <div class="card res-commit-card" id="resMonthlyLoans"></div>
+    </div>
+
     <div class="resumo-charts-grid">
       <div class="card">
         <h2>
@@ -177,19 +184,83 @@
     </div>
   </section>
 
-  <!-- ABA 4: OPEN FINANCE -->
+  <!-- ABA 4: AJUSTES (OPEN FINANCE, CONCILIAÇÃO, IMPORTAÇÃO & BACKUP) -->
   <section class="panel" id="panel-openfinance">
-    <div class="kpi-grid" id="kpiOpenFinance"></div>
+    <div class="cfg-stack">
+      <!-- GRUPO 1: SINCRONIZAÇÃO & OPEN FINANCE (MEU PLUGGY) -->
+      <div class="card cfg-card" id="cfgPluggyCard">
+        <div class="cfg-head">
+          <div class="cfg-head-txt">
+            <h2><span>Sincronização &amp; Open Finance (Meu Pluggy)</span></h2>
+            <p class="of-card-sub">Open Finance Brasil oficial (somente leitura) com plano gratuito para uso pessoal.</p>
+          </div>
+          <div class="cfg-head-acts">
+            <span class="cfg-pill st-muted" id="cfgPluggyPill">Não configurado</span>
+            <button type="button" class="btn btn-brand cfg-primary-btn" id="btnOfSyncPluggy">Sincronizar Agora</button>
+          </div>
+        </div>
 
-    <div class="of-grid">
-      <!-- CAMADA 1: IMPORTADOR LOCAL 100% GRÁTIS E OFFLINE -->
-      <div class="card of-card">
-        <div class="of-card-head">
-          <div>
-            <h2><span>Importar Extrato Local</span></h2>
+        <div class="of-status-box" id="ofPluggyStatus">
+          Conexão automática ainda não configurada neste aparelho.
+        </div>
+
+        <details class="cfg-adv" id="cfgPluggyAdv" open>
+          <summary>Configuração, histórico completo &amp; Sandbox</summary>
+          <div class="cfg-adv-body">
+            <div class="of-privacy-pills">
+              <span class="of-badge of-badge-muted">🔒 Somente leitura</span>
+              <span class="of-badge of-badge-muted">🛡️ Sem senha no app</span>
+              <span class="of-badge of-badge-muted">☁️ Suporte a Proxy HTTPS</span>
+              <span class="of-badge of-badge-blue">Até 5 bancos grátis</span>
+            </div>
+            <div class="of-actions">
+              <button type="button" class="btn" id="btnOfConfigPluggy">Configurar Meu Pluggy</button>
+              <button type="button" class="btn btn-sm of-btn-full-sync" id="btnOfSyncFull" title="Reimporta todo o histórico desde a data inicial configurada e abre a prévia" hidden>Importação Completa</button>
+              <button type="button" class="btn" id="btnOfSandbox">Testar com Dados Simulados (Sandbox Open Finance)</button>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <!-- GRUPO 2: CONCILIAÇÃO DE SALDO REAL -->
+      <div class="card cfg-card" id="cfgReconcileCard">
+        <div class="cfg-head">
+          <div class="cfg-head-txt">
+            <h2><span>Conciliação de Saldo Real</span></h2>
+            <p class="of-card-sub">Alinhe o saldo previsto hoje com o saldo bancário consolidado das suas contas correntes.</p>
+          </div>
+          <div class="cfg-head-acts">
+            <span class="cfg-pill st-muted" id="cfgReconcilePill">Sem saldo</span>
+            <button type="button" class="btn btn-green btn-sm" id="btnOfReconcileAll">Conciliar Saldo Consolidado</button>
+          </div>
+        </div>
+
+        <div class="kpi-grid cfg-kpi-2" id="kpiOpenFinance"></div>
+
+        <div class="cfg-inline-acts">
+          <button type="button" class="btn btn-sm" id="btnOfReprocessTransfers" title="Detecta pares Saída + Entrada entre suas contas e os consolida em uma Transferência (impacto R$ 0,00)">⇄ Consolidar Transferências</button>
+        </div>
+
+        <details class="cfg-sublist" id="cfgAccountsDetails">
+          <summary>
+            <span>Contas correntes conectadas</span>
+            <span class="hint-txt" id="ofAccountsCount">0 contas registradas</span>
+          </summary>
+          <div id="ofAccountsList" class="of-accounts-grid cfg-sub-body"></div>
+        </details>
+      </div>
+
+      <!-- GRUPO 3: IMPORTAÇÃO MANUAL (OFX / CSV / JSON) -->
+      <div class="card cfg-card" id="cfgImportCard">
+        <div class="cfg-head">
+          <div class="cfg-head-txt">
+            <h2><span>Importação Manual (OFX / CSV / JSON)</span></h2>
             <p class="of-card-sub">Leitura 100% no seu aparelho. Nenhum dado bancário sai do navegador.</p>
           </div>
-          <span class="of-badge of-badge-green">Grátis &bull; Offline</span>
+          <div class="cfg-head-acts">
+            <span class="cfg-pill st-ok">Grátis &bull; Offline</span>
+            <button type="button" class="btn btn-brand btn-sm" id="btnOfPickFile">Selecionar Extrato</button>
+          </div>
         </div>
 
         <div class="of-dropzone" id="ofDropzone" role="button" tabindex="0" aria-label="Selecionar ou arrastar arquivo OFX, QFX, CSV ou JSON">
@@ -200,94 +271,70 @@
         <input type="file" id="ofFileInput" accept=".ofx,.qfx,.csv,.txt,.json" hidden>
 
         <div id="ofLocalFeedback" class="of-feedback" hidden></div>
+      </div>
+
+      <!-- GRUPO 4: CADASTROS, CICLOS & REGRAS (OPERACIONAL — SEM PAINÉIS ANALÍTICOS) -->
+      <div class="card cfg-card" id="cfgRegistryCard">
+        <div class="cfg-head">
+          <div class="cfg-head-txt">
+            <h2><span>Cadastros, Ciclos &amp; Regras</span></h2>
+            <p class="of-card-sub">Gerencie ciclos de fechamento/vencimento, overrides de parcelas e vínculos operacionais.</p>
+          </div>
+          <div class="cfg-head-acts">
+            <span class="cfg-pill st-info">4 bancos &bull; Porto blindado</span>
+            <button type="button" class="btn btn-sm" id="btnOfCardCycles" title="Configurar dias de fechamento/vencimento dos 4 cartões e fatura manual do Cartão Porto Bank">⚙ Ciclos &amp; Porto Manual</button>
+          </div>
+        </div>
 
         <label class="of-toggle-lbl of-ignore-credit-lbl">
           <input type="checkbox" id="ofChkImportCredit" checked>
           <span>Importar compras de Cartão de Crédito na importação local e no Meu Pluggy (pilar Cartão — não altera saldo em conta; Cartão Porto permanece manual)</span>
         </label>
 
-        <div class="of-actions">
-          <button type="button" class="btn btn-brand" id="btnOfPickFile">Selecionar Extrato</button>
-          <button type="button" class="btn" id="btnOfSandbox">Testar com Dados Simulados (Sandbox Open Finance)</button>
-        </div>
-      </div>
+        <details class="cfg-sublist" id="ofCreditCardsCard">
+          <summary>
+            <span>Cartões configurados</span>
+            <span class="hint-txt" id="ofCreditCardsCount">0 cartão(ões)</span>
+          </summary>
+          <div id="ofCreditCardsList" class="cfg-op-list cfg-sub-body"></div>
+        </details>
 
-      <!-- CAMADA 2: CONEXÃO AUTOMÁTICA MEU PLUGGY -->
-      <div class="card of-card">
-        <div class="of-card-head">
-          <div>
-            <h2><span>Conexão Automática (Meu Pluggy)</span></h2>
-            <p class="of-card-sub">Open Finance Brasil oficial (somente leitura) com plano gratuito para uso pessoal.</p>
+        <details class="cfg-sublist" id="ofLoansCard">
+          <summary>
+            <span>Contratos de empréstimo (overrides)</span>
+            <span class="hint-txt" id="ofLoansCount">0 contrato(s)</span>
+          </summary>
+          <div id="ofLoansList" class="cfg-op-list cfg-sub-body"></div>
+        </details>
+
+        <details class="cfg-sublist" id="ofInvestmentsCard">
+          <summary>
+            <span>Investimentos &rarr; Caixinhas</span>
+            <span class="hint-txt" id="ofInvestmentsCount">0 ativo(s)</span>
+          </summary>
+          <div class="cfg-sub-body">
+            <div class="cfg-inline-acts" style="margin-bottom:8px">
+              <button type="button" class="btn btn-brand btn-sm" id="btnOfSyncAllInv">Sincronizar Todos em Caixinhas</button>
+            </div>
+            <div id="ofInvestmentsList" class="cfg-op-list"></div>
           </div>
-          <span class="of-badge of-badge-blue">Até 5 bancos grátis</span>
-        </div>
-
-        <div class="of-privacy-pills">
-          <span class="of-badge of-badge-muted">🔒 Somente leitura</span>
-          <span class="of-badge of-badge-muted">🛡️ Sem senha no app</span>
-          <span class="of-badge of-badge-muted">☁️ Suporte a Proxy HTTPS</span>
-        </div>
-
-        <div class="of-status-box" id="ofPluggyStatus">
-          Conexão automática ainda não configurada neste aparelho.
-        </div>
-
-        <div class="of-actions">
-          <button type="button" class="btn" id="btnOfConfigPluggy">Configurar Meu Pluggy</button>
-          <button type="button" class="btn btn-brand" id="btnOfSyncPluggy">Sincronizar Agora</button>
-          <button type="button" class="btn btn-sm of-btn-full-sync" id="btnOfSyncFull" title="Reimporta todo o histórico desde a data inicial configurada e abre a prévia" hidden>Importação Completa</button>
-        </div>
+        </details>
       </div>
-    </div>
 
-    <!-- CONTAS CORRENTES & EXTRATOS RECENTES -->
-    <div class="card" style="margin-top:14px">
-      <div class="of-section-head">
-        <div>
-          <h2 style="margin-bottom:2px"><span>Contas Correntes &amp; Extratos Recentes</span></h2>
-          <span class="hint-txt" id="ofAccountsCount">0 contas registradas</span>
+      <!-- GRUPO 5: DIAGNÓSTICO & VERSÃO -->
+      <div class="card cfg-card" id="cfgDiagCard">
+        <div class="cfg-head">
+          <div class="cfg-head-txt">
+            <h2><span>Diagnóstico &amp; Versão</span></h2>
+            <p class="of-card-sub">Contagens locais do módulo Financeiro (Google Sheets fica no topo; Backup e Atualização ficam na barra do app).</p>
+          </div>
+          <div class="cfg-head-acts">
+            <span class="cfg-pill st-info" id="cfgVersionPill">v1.0.7</span>
+          </div>
         </div>
-        <div class="of-section-actions">
-          <button type="button" class="btn btn-sm" id="btnOfReprocessTransfers" title="Detecta pares Saída + Entrada entre suas contas e os consolida em uma Transferência (impacto R$ 0,00)">⇄ Consolidar Transferências</button>
-          <button type="button" class="btn btn-green btn-sm" id="btnOfReconcileAll">Conciliar Saldo Consolidado</button>
-        </div>
-      </div>
-      <div id="ofAccountsList" class="of-accounts-grid"></div>
-    </div>
 
-    <!-- CARTÕES DE CRÉDITO (OPEN FINANCE) -->
-    <div class="card" id="ofCreditCardsCard" style="margin-top:14px">
-      <div class="of-section-head">
-        <div>
-          <h2 style="margin-bottom:2px"><span>💳 Cartões de Crédito</span></h2>
-          <span class="hint-txt" id="ofCreditCardsCount">0 cartões registrados</span>
-        </div>
-        <span class="of-badge of-badge-cc">Não altera saldo em conta</span>
+        <div class="cfg-diag-summary" id="cfgDiagSummary">Carregando diagnóstico local...</div>
       </div>
-      <div id="ofCreditCardsList" class="of-accounts-grid"></div>
-    </div>
-
-    <!-- INVESTIMENTOS (OPEN FINANCE) -->
-    <div class="card" id="ofInvestmentsCard" style="margin-top:14px">
-      <div class="of-section-head">
-        <div>
-          <h2 style="margin-bottom:2px"><span>Investimentos</span></h2>
-          <span class="hint-txt" id="ofInvestmentsCount">0 ativos registrados</span>
-        </div>
-        <button type="button" class="btn btn-brand btn-sm" id="btnOfSyncAllInv">Sincronizar Todos em Caixinhas</button>
-      </div>
-      <div id="ofInvestmentsList" class="of-accounts-grid"></div>
-    </div>
-
-    <!-- EMPRÉSTIMOS (OPEN FINANCE) -->
-    <div class="card" id="ofLoansCard" style="margin-top:14px">
-      <div class="of-section-head">
-        <div>
-          <h2 style="margin-bottom:2px"><span>Empréstimos &amp; Financiamentos</span></h2>
-          <span class="hint-txt" id="ofLoansCount">0 contratos ativos</span>
-        </div>
-      </div>
-      <div id="ofLoansList" class="of-accounts-grid"></div>
     </div>
   </section>
 </div>
@@ -435,7 +482,7 @@
 <div class="modal-backdrop" id="modalOpenFinance" role="dialog" aria-modal="true" aria-labelledby="modalOfTitle">
   <div class="modal of-modal">
     <div class="modal-head">
-      <h3 id="modalOfTitle">Open Finance</h3>
+      <h3 id="modalOfTitle">Ajustes</h3>
       <button type="button" class="close-x" data-close="modalOpenFinance" aria-label="Fechar">&times;</button>
     </div>
     <div id="modalOfBody"></div>

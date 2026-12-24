@@ -3,7 +3,7 @@
 
   var TAB_KEY = "controle-vida-tab";
   var SIDEBAR_KEY = "controle-vida-sidebar-collapsed";
-  var APP_VERSION = "1.0.5";
+  var APP_VERSION = "1.0.7";
   var REPO_SLUG = "Byleozovisk/App_controle";
 
   var MODULES = [
@@ -442,10 +442,21 @@
 
   window.addEventListener("message", function (ev) {
     if (window.location.origin !== "null" && ev.origin !== window.location.origin) return;
-    if (!ev || !ev.data || ev.data.type !== "cv-nav") return;
-    var target = String(ev.data.tab || "");
-    if (MODULES.some(function (m) { return m.id === target; })) {
-      selectTab(target);
+    if (!ev || !ev.data || !ev.data.type) return;
+    if (ev.data.type === "cv-nav") {
+      var target = String(ev.data.tab || "");
+      if (MODULES.some(function (m) { return m.id === target; })) {
+        selectTab(target);
+      }
+      return;
+    }
+    if (ev.data.type === "cv-open-backup") {
+      openBackup();
+      return;
+    }
+    if (ev.data.type === "cv-open-update") {
+      openUpdateModal();
+      return;
     }
   });
 

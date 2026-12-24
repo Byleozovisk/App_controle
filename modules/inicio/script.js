@@ -274,20 +274,395 @@
     return dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0");
   }
 
+  function finRound2(n) {
+    return Math.round((Number(n) || 0) * 100) / 100;
+  }
+
+  function finDaysInMonth(ym) {
+    var p = ym.split("-").map(Number);
+    return new Date(p[0], p[1], 0).getDate();
+  }
+
+  function finToDateStr(y, m, d) {
+    return y + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+  }
+
+  function finStripAccents(str) {
+    return String(str || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  }
+
+  var FIN_CARD_BRAND_NAMES = {
+    nubank: "Nubank",
+    mercadopago: "Mercado Pago",
+    itau: "Itaú",
+    porto: "Porto Bank"
+  };
+
+  function finResolveCardBrand(cardName) {
+    var s = finStripAccents(cardName).toLowerCase();
+    if (!s) return "default";
+    if (/nu\s*pagamentos|nubank|ultravioleta|nu\s*bank|\bnu\b/.test(s)) return "nubank";
+    if (/mercado\s*pago|mercadopago|\bmp\b/.test(s)) return "mercadopago";
+    if (/itau|itaucard|uniclass|personnalite|credicard|azul\s*itau|latam\s*pass\s*itau/.test(s)) return "itau";
+    if (/porto\s*bank|portobank|porto\s*seguro|\bporto\b/.test(s)) return "porto";
+    return "default";
+  }
+
+  function finIsInvoicePaymentItem(it) {
+    if (!it || it.pilar === "cartao" || it.pilar === "entrada" || it.pilar === "economia" || it.pilar === "transfer") return false;
+    if (it.isCardBillAuto) return false;
+    var catNorm = finStripAccents(it.categoria || "").toLowerCase().trim();
+    if (catNorm === "cartao de credito" || catNorm === "fatura cartao" || catNorm === "fatura de cartao") return true;
+    var text = finStripAccents(it.desc || "").toLowerCase();
+    return (
+      /(pag(amento|to|\.)?|pgto\.?|deb(ito|\.)?\s*aut(omatico|\.)?)\s*(de\s*|da\s*|do\s*)?(fatura|cartao)/.test(text) ||
+      /fatura\s*(do\s*|de\s*|da\s*)?(cartao|credito|nubank|itau|itaucard|ourocard|credicard|bradescard|bradesco|santander|inter|c6|xp|btg|rico|mercado\s*pago|porto|amazon|picpay|bb|caixa|sicredi|sicoob|pan|neon|will|mastercard|visa|elo|amex|hipercard)/.test(text) ||
+      /\b(pix|ted|doc|boleto|transf(?:erencia)?|pag(?:amento|to)?|pgto)\b.*\b(porto\s*(?:seguro|bank)?|nubank|nu\s*pagamentos|itau(?:card)?|mercado\s*pago)\b.*\bcartao\b/.test(text) ||
+      /\b(pix|ted|doc|boleto|transf(?:erencia)?|pag(?:amento|to)?|pgto)\b.*\bcartao\b.*\b(porto\s*(?:seguro|bank)?|nubank|nu\s*pagamentos|itau(?:card)?|mercado\s*pago)\b/.test(text) ||
+      /cartao\s*de\s*credito/.test(text)
+    );
+  }
+
+  function finDetectInvoicePaymentBrand(it) {
+    if (!it) return "default";
+    var fromCard = finResolveCardBrand(it.cardName || "");
+    if (fromCard !== "default") return fromCard;
+    return finResolveCardBrand(it.desc || "");
+  }
+
+  function finSignedDaysDiffIso(isoA, isoB) {
+    var a = String(isoA || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+    var b = String(isoB || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!a || !b) return 99999;
+    var tA = Date.UTC(Number(a[1]), Number(a[2]) - 1, Number(a[3]));
+    var tB = Date.UTC(Number(b[1]), Number(b[2]) - 1, Number(b[3]));
+    return Math.round((tA - tB) / 86400000);
+  }
+
+  function finSanitizeCycleDay(val) {
+    if (val === null || val === undefined || val === "") return null;
+    var n = parseInt(String(val).trim(), 10);
+    return (isFinite(n) && n >= 1 && n <= 31) ? n : null;
+  }
+
+  function finEstimateClosingDay(dueDay) {
+    var d = finSanitizeCycleDay(dueDay);
+    if (!d) return null;
+    return ((d - 7 - 1 + 28) % 28) + 1;
+  }
+
+  function finGetRuleOccurrence(rule, ym) {
+    if (!rule || !rule.startDate) return null;
+    var startYm = String(rule.startDate).slice(0, 7);
+    if (ym < startYm) return null;
+    var sp = String(rule.startDate).split("-").map(Number);
+    var tp = ym.split("-").map(Number);
+    var monthsDiff = (tp[0] - sp[0]) * 12 + (tp[1] - sp[1]);
+    if (rule.freq === "once" && monthsDiff !== 0) return null;
+    if (rule.freq === "installments") {
+      var total = Math.max(1, Number(rule.installments) || 1);
+      if (monthsDiff < 0 || monthsDiff >= total) return null;
+    }
+    var maxD = finDaysInMonth(ym);
+    var day = Math.min(sp[2] || 1, maxD);
+    return {
+      ruleId: rule.id,
+      pilar: rule.pilar,
+      desc: rule.desc || "",
+      categoria: rule.categoria || "",
+      cardName: rule.cardName || "",
+      amount: Math.abs(Number(rule.amount) || 0),
+      day: day,
+      dateStr: finToDateStr(tp[0], tp[1], day)
+    };
+  }
+
+  function finResolveBrandCycle(brand, ofDataObj) {
+    var cardCycles = (ofDataObj && ofDataObj.cardCycles && typeof ofDataObj.cardCycles === "object") ? ofDataObj.cardCycles : {};
+    var cyc = (cardCycles[brand] && typeof cardCycles[brand] === "object") ? cardCycles[brand] : null;
+    var syncedCard = null;
+    if (brand !== "porto" && ofDataObj && Array.isArray(ofDataObj.creditCards)) {
+      syncedCard = ofDataObj.creditCards.find(function (c) {
+        return c && (c.brand === brand || finResolveCardBrand((c.cardName || "") + " " + (c.bank || "")) === brand);
+      }) || null;
+    }
+    var bills = (syncedCard && Array.isArray(syncedCard.bills))
+      ? syncedCard.bills.filter(function (b) { return b && /^\d{4}-\d{2}-\d{2}$/.test(String(b.dueDate || "")); })
+      : [];
+    var sortedBills = bills.slice().sort(function (a, b) { return a.dueDate.localeCompare(b.dueDate); });
+    var latestBill = sortedBills.length ? sortedBills[sortedBills.length - 1] : null;
+    var latestWithClose = sortedBills.slice().reverse().find(function (b) { return b && /^\d{4}-\d{2}-\d{2}$/.test(String(b.closeDate || "")); }) || null;
+
+    var syncedDueDay = finSanitizeCycleDay(syncedCard && syncedCard.dueDay) ||
+      (syncedCard && /^\d{4}-\d{2}-\d{2}$/.test(String(syncedCard.balanceDueDate || "")) ? finSanitizeCycleDay(String(syncedCard.balanceDueDate).slice(8, 10)) : null) ||
+      (latestBill ? finSanitizeCycleDay(latestBill.dueDate.slice(8, 10)) : null);
+    var syncedCloseDay = finSanitizeCycleDay(syncedCard && syncedCard.closingDay) ||
+      (syncedCard && /^\d{4}-\d{2}-\d{2}$/.test(String(syncedCard.balanceCloseDate || "")) ? finSanitizeCycleDay(String(syncedCard.balanceCloseDate).slice(8, 10)) : null) ||
+      (latestWithClose ? finSanitizeCycleDay(latestWithClose.closeDate.slice(8, 10)) : null);
+
+    var dueDay = null;
+    if (cyc && cyc.manualDue && finSanitizeCycleDay(cyc.dueDay)) dueDay = finSanitizeCycleDay(cyc.dueDay);
+    else if (cyc && finSanitizeCycleDay(cyc.dueDay)) dueDay = finSanitizeCycleDay(cyc.dueDay);
+    else if (syncedDueDay) dueDay = syncedDueDay;
+
+    var closingDay = null;
+    if (cyc && cyc.manualClosing && finSanitizeCycleDay(cyc.closingDay)) closingDay = finSanitizeCycleDay(cyc.closingDay);
+    else if (cyc && finSanitizeCycleDay(cyc.closingDay)) closingDay = finSanitizeCycleDay(cyc.closingDay);
+    else if (syncedCloseDay) closingDay = syncedCloseDay;
+    else if (dueDay) closingDay = finEstimateClosingDay(dueDay);
+
+    var rawManualAmt = cyc && cyc.manualBillAmount != null ? Number(cyc.manualBillAmount) : NaN;
+    var manualBillAmount = isFinite(rawManualAmt) && rawManualAmt > 0.005 ? finRound2(Math.abs(rawManualAmt)) : null;
+    var manualBillYm = (cyc && /^\d{4}-\d{2}$/.test(String(cyc.manualBillYm || ""))) ? String(cyc.manualBillYm) : "";
+
+    return {
+      brand: brand,
+      cardName: FIN_CARD_BRAND_NAMES[brand] || "Cartão",
+      dueDay: dueDay,
+      closingDay: closingDay,
+      bills: bills,
+      syncedCard: syncedCard,
+      manualBillAmount: manualBillAmount,
+      manualBillYm: manualBillYm
+    };
+  }
+
+  function finComputeCardBillProjections(finObj, ofDataObj, startYm, endYm, todayStr) {
+    if (!ofDataObj || typeof ofDataObj !== "object") return {};
+    var brandKeys = ["nubank", "itau", "mercadopago", "porto"];
+    var brandConfigs = {};
+    var hasAny = false;
+    brandKeys.forEach(function (br) {
+      var cfg = finResolveBrandCycle(br, ofDataObj);
+      if (cfg.dueDay || cfg.bills.length > 0) {
+        brandConfigs[br] = cfg;
+        hasAny = true;
+      }
+    });
+    if (!hasAny) return {};
+
+    var rules = Array.isArray(finObj && finObj.rules) ? finObj.rules : [];
+    var purchasesByBrandMonth = { nubank: {}, itau: {}, mercadopago: {}, porto: {} };
+
+    var scanYm = ymAdd(startYm, -2);
+    var scanGuard = 0;
+    while (scanYm <= endYm && scanGuard < 240) {
+      scanGuard++;
+      rules.forEach(function (rule) {
+        if (!rule || rule.pilar !== "cartao" || !rule.startDate) return;
+        var occ = finGetRuleOccurrence(rule, scanYm);
+        if (!occ || occ.amount <= 0.005) return;
+        var br = finResolveCardBrand(occ.cardName || rule.cardName || "");
+        var cfg = brandConfigs[br];
+        if (!cfg) return;
+
+        var dueYm = "";
+        if (rule.freq === "once" && rule.billId) {
+          var byBillId = cfg.bills.find(function (b) { return b && b.id && String(b.id) === String(rule.billId); });
+          if (byBillId) dueYm = byBillId.dueDate.slice(0, 7);
+        }
+        if (!dueYm && rule.freq === "once") {
+          var explicitYm = String(rule.billYm || rule.billForecastDate || "").trim();
+          if (/^\d{4}-\d{2}$/.test(explicitYm)) dueYm = explicitYm;
+        }
+        if (!dueYm && cfg.dueDay && cfg.closingDay) {
+          var occYm = occ.dateStr.slice(0, 7);
+          var effClose = Math.min(cfg.closingDay, finDaysInMonth(occYm));
+          var onOrBeforeClose = occ.day <= effClose;
+          if (cfg.dueDay > cfg.closingDay) {
+            dueYm = onOrBeforeClose ? occYm : ymAdd(occYm, 1);
+          } else {
+            dueYm = onOrBeforeClose ? ymAdd(occYm, 1) : ymAdd(occYm, 2);
+          }
+        }
+        if (!dueYm) return;
+        purchasesByBrandMonth[br][dueYm] = finRound2((purchasesByBrandMonth[br][dueYm] || 0) + occ.amount);
+      });
+      scanYm = ymAdd(scanYm, 1);
+    }
+
+    var firstActiveDueYmByBrand = {};
+    var todayYm = todayStr.slice(0, 7);
+    Object.keys(brandConfigs).forEach(function (br) {
+      var cfg = brandConfigs[br];
+      if (!cfg.dueDay) return;
+      for (var off = 0; off <= 2; off++) {
+        var candYm = ymAdd(todayYm, off);
+        var cp = candYm.split("-").map(Number);
+        var candDue = finToDateStr(cp[0], cp[1], Math.min(cfg.dueDay, finDaysInMonth(candYm)));
+        if (candDue >= todayStr) {
+          firstActiveDueYmByBrand[br] = candYm;
+          break;
+        }
+      }
+    });
+
+    var candidates = [];
+    var cYm = startYm;
+    var cGuard = 0;
+    while (cYm <= endYm && cGuard < 240) {
+      cGuard++;
+      Object.keys(brandConfigs).forEach(function (br) {
+        var cfg = brandConfigs[br];
+        var pluggyBillsInMonth = cfg.bills.filter(function (b) { return b.dueDate.slice(0, 7) === cYm; });
+        if (pluggyBillsInMonth.length > 0) {
+          pluggyBillsInMonth.forEach(function (pluggyBill) {
+            var billTotal = finRound2(pluggyBill.totalAmount);
+            if (billTotal <= 0.01) return;
+            candidates.push({
+              brand: br,
+              dueYm: cYm,
+              dueDate: pluggyBill.dueDate,
+              closeDate: pluggyBill.closeDate || "",
+              billTotal: billTotal,
+              pluggyBill: pluggyBill,
+              cfg: cfg,
+              paidFromAccount: 0
+            });
+          });
+          return;
+        }
+        if (!cfg.dueDay) return;
+
+        var dp = cYm.split("-").map(Number);
+        var dueDate = finToDateStr(dp[0], dp[1], Math.min(cfg.dueDay, finDaysInMonth(cYm)));
+        var closeDate = "";
+        if (cfg.closingDay) {
+          var closeYm = cfg.dueDay > cfg.closingDay ? cYm : ymAdd(cYm, -1);
+          var clp = closeYm.split("-").map(Number);
+          closeDate = finToDateStr(clp[0], clp[1], Math.min(cfg.closingDay, finDaysInMonth(closeYm)));
+        }
+
+        var purchasesSum = finRound2(purchasesByBrandMonth[br][cYm] || 0);
+        var billTotal = 0;
+        if (
+          cfg.manualBillAmount !== null &&
+          (cfg.manualBillYm === cYm || (!cfg.manualBillYm && firstActiveDueYmByBrand[br] === cYm))
+        ) {
+          billTotal = cfg.manualBillAmount;
+        } else if (purchasesSum > 0.005) {
+          billTotal = purchasesSum;
+        } else if (
+          br !== "porto" &&
+          cfg.syncedCard &&
+          Number(cfg.syncedCard.currentBill) > 0.005 &&
+          cfg.syncedCard.balanceDueDate &&
+          String(cfg.syncedCard.balanceDueDate).slice(0, 7) === cYm
+        ) {
+          billTotal = finRound2(Math.abs(Number(cfg.syncedCard.currentBill)));
+        }
+
+        if (billTotal <= 0.01) return;
+        candidates.push({
+          brand: br,
+          dueYm: cYm,
+          dueDate: dueDate,
+          closeDate: closeDate,
+          billTotal: billTotal,
+          pluggyBill: null,
+          cfg: cfg,
+          paidFromAccount: 0
+        });
+      });
+      cYm = ymAdd(cYm, 1);
+    }
+
+    if (!candidates.length) return {};
+
+    var accountPayments = [];
+    var pYm = ymAdd(startYm, -1);
+    var pEnd = ymAdd(endYm, 1);
+    var pGuard = 0;
+    while (pYm <= pEnd && pGuard < 240) {
+      pGuard++;
+      rules.forEach(function (rule) {
+        if (!rule || !rule.startDate) return;
+        if (rule.pilar === "cartao" || rule.pilar === "entrada" || rule.pilar === "economia" || rule.pilar === "transfer") return;
+        var occ = finGetRuleOccurrence(rule, pYm);
+        if (!occ || occ.amount <= 0.005) return;
+        if (!finIsInvoicePaymentItem(occ)) return;
+        accountPayments.push({
+          dateStr: occ.dateStr,
+          amount: finRound2(occ.amount),
+          brand: finDetectInvoicePaymentBrand(occ)
+        });
+      });
+      pYm = ymAdd(pYm, 1);
+    }
+
+    accountPayments.forEach(function (pay) {
+      var inWindow = candidates.filter(function (cand) {
+        var diff = finSignedDaysDiffIso(pay.dateStr, cand.dueDate);
+        return diff >= -15 && diff <= 10;
+      });
+      if (!inWindow.length) return;
+      var matching = [];
+      if (pay.brand !== "default") {
+        matching = inWindow.filter(function (c) { return c.brand === pay.brand; });
+      } else {
+        var seenBr = {};
+        var brCount = 0;
+        inWindow.forEach(function (c) { if (!seenBr[c.brand]) { seenBr[c.brand] = true; brCount++; } });
+        if (brCount === 1) matching = inWindow;
+      }
+      if (!matching.length) return;
+      matching.sort(function (a, b) {
+        var dA = Math.abs(finSignedDaysDiffIso(pay.dateStr, a.dueDate));
+        var dB = Math.abs(finSignedDaysDiffIso(pay.dateStr, b.dueDate));
+        if (dA !== dB) return dA - dB;
+        return a.dueDate.localeCompare(b.dueDate);
+      });
+      matching[0].paidFromAccount = finRound2(matching[0].paidFromAccount + pay.amount);
+    });
+
+    var resultByMonth = {};
+    candidates.forEach(function (cand) {
+      var paidFromBills = cand.pluggyBill
+        ? (cand.pluggyBill.isFullPaid ? cand.billTotal : finRound2(cand.pluggyBill.paidAmount || 0))
+        : 0;
+      var paidFromAccount = finRound2(cand.paidFromAccount || 0);
+      var totalPaid = finRound2(Math.max(paidFromBills, paidFromAccount));
+      if (totalPaid >= cand.billTotal - 0.01) return;
+
+      var restante = finRound2(cand.billTotal - totalPaid);
+      if (restante <= 0.01) return;
+
+      if (totalPaid > 0.005) {
+        var hasNewerClosed = cand.cfg.bills.some(function (nb) { return nb && nb.dueDate > cand.dueDate && nb.closeDate && nb.closeDate <= todayStr; }) ||
+          candidates.some(function (other) { return other.brand === cand.brand && other.dueDate > cand.dueDate && other.dueDate <= todayStr; });
+        if (hasNewerClosed) return;
+      }
+
+      var isOverdue = cand.dueDate <= todayStr;
+      if (!resultByMonth[cand.dueYm]) resultByMonth[cand.dueYm] = [];
+      resultByMonth[cand.dueYm].push({
+        amount: restante,
+        signed: isOverdue ? 0 : -restante,
+        isOverdueUnreconciled: isOverdue,
+        isCardBillAuto: true
+      });
+    });
+
+    return resultByMonth;
+  }
+
   function readFinanceiroData() {
     var fin = readJson("financeiro_previsao_v2", null) || readJson("controle_vida_financeiro_v1", null);
     var targetYm = currentYM();
     if (!fin || typeof fin !== "object") {
       return { hasData: false, ym: targetYm, entradas: 0, saidas: 0, economias: 0, saldoProj: 0, caixinhas: [] };
     }
+    var ofData = readJson("fin_open_finance_v1", null);
     var todayStr = todayISO();
     var baseRef = fin.baseMonth || targetYm;
     var startYm = baseRef <= targetYm ? baseRef : targetYm;
-    var runningBalance = baseRef <= targetYm ? (Number(fin.baseBalance) || 0) : 0;
+    var runningBalance = startYm === baseRef ? (Number(fin.baseBalance) || 0) : 0;
     var rules = Array.isArray(fin.rules) ? fin.rules : [];
     var dailyBudget = Number(fin.dailyBudget) || 0;
     var dailyMode = fin.dailyMode || "from_today";
     var skipped = Array.isArray(fin.skippedDailyDates) ? fin.skippedDailyDates : [];
+
+    var cardBillsByMonth = finComputeCardBillProjections(fin, ofData, startYm, targetYm, todayStr);
 
     var curEntradas = 0, curSaidas = 0, curEconomias = 0, curCartao = 0, curClosing = runningBalance;
     var cursorYm = startYm;
@@ -295,6 +670,9 @@
 
     while (cursorYm <= targetYm && guard < 120) {
       guard++;
+      if (cursorYm === baseRef) {
+        runningBalance = Number(fin.baseBalance) || 0;
+      }
       var parts = cursorYm.split("-").map(Number);
       var totalDays = new Date(parts[0], parts[1], 0).getDate();
       var sumEntradas = 0, sumSaidas = 0, sumEconomias = 0, sumDiarios = 0, sumCartao = 0;
@@ -323,6 +701,13 @@
         else sumSaidas += amt;
       });
 
+      var monthBills = cardBillsByMonth[cursorYm] || [];
+      monthBills.forEach(function (bItem) {
+        if (bItem && !bItem.isOverdueUnreconciled && bItem.amount > 0.005) {
+          sumSaidas += bItem.amount;
+        }
+      });
+
       if (dailyBudget > 0 && dailyMode !== "off") {
         for (var d = 1; d <= totalDays; d++) {
           var ds = cursorYm + "-" + String(d).padStart(2, "0");
@@ -332,12 +717,12 @@
         }
       }
 
-      runningBalance = Math.round((runningBalance + sumEntradas - sumSaidas - sumEconomias - sumDiarios) * 100) / 100;
+      runningBalance = finRound2(runningBalance + sumEntradas - sumSaidas - sumEconomias - sumDiarios);
       if (cursorYm === targetYm) {
-        curEntradas = Math.round(sumEntradas * 100) / 100;
-        curSaidas = Math.round((sumSaidas + sumDiarios) * 100) / 100;
-        curEconomias = Math.round(sumEconomias * 100) / 100;
-        curCartao = Math.round(sumCartao * 100) / 100;
+        curEntradas = finRound2(sumEntradas);
+        curSaidas = finRound2(sumSaidas + sumDiarios);
+        curEconomias = finRound2(sumEconomias);
+        curCartao = finRound2(sumCartao);
         curClosing = runningBalance;
       }
       cursorYm = ymAdd(cursorYm, 1);

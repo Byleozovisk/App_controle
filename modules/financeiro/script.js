@@ -123,14 +123,49 @@
   }
   function isInvoicePaymentItem(it){
     if (!it || it.pilar === 'cartao' || it.pilar === 'entrada' || it.pilar === 'economia' || it.pilar === 'transfer') return false;
+    if (it.isCardBillAuto) return false;
     const catNorm = stripAccents(it.categoria || '').toLowerCase().trim();
     if (catNorm === 'cartao de credito' || catNorm === 'fatura cartao' || catNorm === 'fatura de cartao') return true;
     const text = stripAccents(it.desc || '').toLowerCase();
     return (
       /(pag(amento|to|\.)?|pgto\.?|deb(ito|\.)?\s*aut(omatico|\.)?)\s*(de\s*|da\s*|do\s*)?(fatura|cartao)/.test(text) ||
       /fatura\s*(do\s*|de\s*|da\s*)?(cartao|credito|nubank|itau|itaucard|ourocard|credicard|bradescard|bradesco|santander|inter|c6|xp|btg|rico|mercado\s*pago|porto|amazon|picpay|bb|caixa|sicredi|sicoob|pan|neon|will|mastercard|visa|elo|amex|hipercard)/.test(text) ||
+      /\b(pix|ted|doc|boleto|transf(?:erencia)?|pag(?:amento|to)?|pgto)\b.*\b(porto\s*(?:seguro|bank)?|nubank|nu\s*pagamentos|itau(?:card)?|mercado\s*pago)\b.*\bcartao\b/.test(text) ||
+      /\b(pix|ted|doc|boleto|transf(?:erencia)?|pag(?:amento|to)?|pgto)\b.*\bcartao\b.*\b(porto\s*(?:seguro|bank)?|nubank|nu\s*pagamentos|itau(?:card)?|mercado\s*pago)\b/.test(text) ||
       /cartao\s*de\s*credito/.test(text)
     );
+  }
+  function detectInvoicePaymentBrand(it){
+    if (!it) return 'default';
+    const fromCard = resolveCardBrand(it.cardName || '');
+    if (fromCard !== 'default') return fromCard;
+    return resolveCardBrand(it.desc || '');
+  }
+  function signedDaysDiffIso(isoA, isoB){
+    const a = String(isoA || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const b = String(isoB || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!a || !b) return 99999;
+    const tA = Date.UTC(Number(a[1]), Number(a[2]) - 1, Number(a[3]));
+    const tB = Date.UTC(Number(b[1]), Number(b[2]) - 1, Number(b[3]));
+    return Math.round((tA - tB) / 86400000);
+  }
+  function sanitizeCycleDayNum(val){
+    if (val === null || val === undefined || val === '') return null;
+    const n = parseInt(String(val).trim(), 10);
+    return (isFinite(n) && n >= 1 && n <= 31) ? n : null;
+  }
+  function estimateClosingDay(dueDay){
+    const d = sanitizeCycleDayNum(dueDay);
+    if (!d) return null;
+    return ((d - 7 - 1 + 28) % 28) + 1;
+  }
+  function readOpenFinanceData(){
+    try{
+      const raw = localStorage.getItem('fin_open_finance_v1');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return (parsed && typeof parsed === 'object') ? parsed : null;
+    }catch(e){ return null; }
   }
   const DEFAULT_CATEGORIES = [
     'Alimentação', 'Supermercado', 'Moradia', 'Contas Fixas', 'Transporte',
@@ -355,7 +390,633 @@
     };
   }
 
-  function simulateTimeline(customState, targetYm, minStartYm){
+  const OWN_CARD_BRAND_KEYS = ['nubank', 'itau', 'mercadopago', 'porto'];
+
+  function resolveBrandCycleConfig(brand, ofDataObj){
+    const cardCycles = (ofDataObj && ofDataObj.cardCycles && typeof ofDataObj.cardCycles === 'object') ? ofDataObj.cardCycles : {};
+    const cyc = (cardCycles[brand] && typeof cardCycles[brand] === 'object') ? cardCycles[brand] : null;
+    // Blindagem Porto: NUNCA lê creditCards para Porto Bank, apenas cardCycles.porto
+    const syncedCard = brand !== 'porto' && ofDataObj && Array.isArray(ofDataObj.creditCards)
+      ? (ofDataObj.creditCards.find(c => c && (c.brand === brand || resolveCardBrand((c.cardName || '') + ' ' + (c.bank || '')) === brand)) || null)
+      : null;
+    const bills = (syncedCard && Array.isArray(syncedCard.bills))
+      ? syncedCard.bills.filter(b => b && /^\d{4}-\d{2}-\d{2}$/.test(String(b.dueDate || '')))
+      : [];
+
+    const latestBill = bills.length ? bills.slice().sort((a, b) => a.dueDate.localeCompare(b.dueDate))[bills.length - 1] : null;
+    const latestWithClose = bills.slice().sort((a, b) => a.dueDate.localeCompare(b.dueDate)).reverse().find(b => b && /^\d{4}-\d{2}-\d{2}$/.test(String(b.closeDate || ''))) || null;
+
+    const syncedDueDay = sanitizeCycleDayNum(syncedCard && syncedCard.dueDay) ||
+      (syncedCard && /^\d{4}-\d{2}-\d{2}$/.test(String(syncedCard.balanceDueDate || '')) ? sanitizeCycleDayNum(String(syncedCard.balanceDueDate).slice(8, 10)) : null) ||
+      (latestBill ? sanitizeCycleDayNum(latestBill.dueDate.slice(8, 10)) : null);
+    const syncedCloseDay = sanitizeCycleDayNum(syncedCard && syncedCard.closingDay) ||
+      (syncedCard && /^\d{4}-\d{2}-\d{2}$/.test(String(syncedCard.balanceCloseDate || '')) ? sanitizeCycleDayNum(String(syncedCard.balanceCloseDate).slice(8, 10)) : null) ||
+      (latestWithClose ? sanitizeCycleDayNum(latestWithClose.closeDate.slice(8, 10)) : null);
+
+    let dueDay = null;
+    if (cyc && cyc.manualDue && sanitizeCycleDayNum(cyc.dueDay)) dueDay = sanitizeCycleDayNum(cyc.dueDay);
+    else if (cyc && sanitizeCycleDayNum(cyc.dueDay)) dueDay = sanitizeCycleDayNum(cyc.dueDay);
+    else if (syncedDueDay) dueDay = syncedDueDay;
+
+    let closingDay = null;
+    let closingEstimated = false;
+    if (cyc && cyc.manualClosing && sanitizeCycleDayNum(cyc.closingDay)) closingDay = sanitizeCycleDayNum(cyc.closingDay);
+    else if (cyc && sanitizeCycleDayNum(cyc.closingDay)) closingDay = sanitizeCycleDayNum(cyc.closingDay);
+    else if (syncedCloseDay) closingDay = syncedCloseDay;
+    else if (dueDay){
+      closingDay = estimateClosingDay(dueDay);
+      closingEstimated = true;
+    }
+
+    const rawManualAmt = cyc && cyc.manualBillAmount != null ? Number(cyc.manualBillAmount) : NaN;
+    const manualBillAmount = isFinite(rawManualAmt) && rawManualAmt > 0.005 ? round2(Math.abs(rawManualAmt)) : null;
+    const manualBillYm = (cyc && /^\d{4}-\d{2}$/.test(String(cyc.manualBillYm || ''))) ? String(cyc.manualBillYm) : '';
+
+    return {
+      brand,
+      cardName: CARD_BRAND_NAMES[brand] || 'Cartão',
+      dueDay,
+      closingDay,
+      closingEstimated,
+      bills,
+      syncedCard,
+      manualBillAmount,
+      manualBillYm
+    };
+  }
+
+  function computeCardBillProjections(stateObj, ofDataObj, startYmArg, endYmArg, todayStrArg, opts){
+    let startYm = startYmArg;
+    let endYm = endYmArg;
+    let todayStr = todayStrArg;
+    let options = opts;
+    // Suportar opts no 5º arg quando todayStrArg for omitido
+    if (todayStrArg && typeof todayStrArg === 'object'){
+      options = todayStrArg;
+      todayStr = TODAY_STR;
+    }
+    // Permite chamada simplificada computeCardBillProjections(state, ofData, targetYm, todayStr[, opts])
+    if (typeof endYmArg === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(endYmArg) && (!todayStrArg || typeof todayStrArg === 'object')){
+      todayStr = endYmArg;
+      endYm = startYmArg;
+    }
+    const includePaid = Boolean(options && options.includePaid === true);
+    if (!startYm || !/^\d{4}-\d{2}$/.test(startYm)) return {};
+    if (!endYm || !/^\d{4}-\d{2}$/.test(endYm)) endYm = startYm;
+    if (!todayStr || !/^\d{4}-\d{2}-\d{2}$/.test(todayStr)) todayStr = TODAY_STR;
+    if (!ofDataObj || typeof ofDataObj !== 'object') return {};
+
+    const brandConfigs = {};
+    let hasAnyConfigured = false;
+    OWN_CARD_BRAND_KEYS.forEach(br => {
+      const cfg = resolveBrandCycleConfig(br, ofDataObj);
+      if (cfg.dueDay || cfg.bills.length > 0){
+        brandConfigs[br] = cfg;
+        hasAnyConfigured = true;
+      }
+    });
+    if (!hasAnyConfigured) return {};
+
+    const rules = Array.isArray(stateObj && stateObj.rules) ? stateObj.rules : [];
+    const purchasesByBrandMonth = {};
+    OWN_CARD_BRAND_KEYS.forEach(br => { purchasesByBrandMonth[br] = {}; });
+
+    // Expandir compras pilar === 'cartao' de startYm - 2 até endYm
+    let scanYm = ymAdd(startYm, -2);
+    let scanGuard = 0;
+    while (ymCompare(scanYm, endYm) <= 0 && scanGuard < 240){
+      scanGuard++;
+      rules.forEach(rule => {
+        if (!rule || rule.pilar !== 'cartao' || !rule.startDate) return;
+        const occ = getRuleOccurrenceForMonth(rule, scanYm);
+        if (!occ || occ.amount <= 0.005) return;
+        const br = resolveCardBrand(occ.cardName || rule.cardName || '');
+        const cfg = brandConfigs[br];
+        if (!cfg) return;
+
+        let dueYm = '';
+        if (rule.freq === 'once' && rule.billId){
+          const byBillId = cfg.bills.find(b => b && b.id && String(b.id) === String(rule.billId));
+          if (byBillId) dueYm = byBillId.dueDate.slice(0, 7);
+        }
+        if (!dueYm && rule.freq === 'once'){
+          const explicitYm = String(rule.billYm || rule.billForecastDate || '').trim();
+          if (/^\d{4}-\d{2}$/.test(explicitYm)) dueYm = explicitYm;
+        }
+        if (!dueYm && cfg.dueDay && cfg.closingDay){
+          const occYm = occ.dateStr.slice(0, 7);
+          const effClose = Math.min(cfg.closingDay, daysInMonth(occYm));
+          const onOrBeforeClose = occ.day <= effClose;
+          if (cfg.dueDay > cfg.closingDay){
+            dueYm = onOrBeforeClose ? occYm : ymAdd(occYm, 1);
+          } else {
+            dueYm = onOrBeforeClose ? ymAdd(occYm, 1) : ymAdd(occYm, 2);
+          }
+        }
+        if (!dueYm) return;
+        purchasesByBrandMonth[br][dueYm] = round2((purchasesByBrandMonth[br][dueYm] || 0) + occ.amount);
+      });
+      scanYm = ymAdd(scanYm, 1);
+    }
+
+    // Determinar 1º vencimento ativo (>= todayStr) por bandeira p/ fatura manual sem mês explícito
+    const firstActiveDueYmByBrand = {};
+    const todayYm = todayStr.slice(0, 7);
+    Object.keys(brandConfigs).forEach(br => {
+      const cfg = brandConfigs[br];
+      if (!cfg.dueDay) return;
+      for (let off = 0; off <= 2; off++){
+        const candYm = ymAdd(todayYm, off);
+        const [y, m] = candYm.split('-').map(Number);
+        const candDue = toDateStr(y, m, Math.min(cfg.dueDay, daysInMonth(candYm)));
+        if (candDue >= todayStr){
+          firstActiveDueYmByBrand[br] = candYm;
+          break;
+        }
+      }
+    });
+
+    // Montar candidatas de fatura no intervalo [startYm .. endYm]
+    const candidates = [];
+    let cYm = startYm;
+    let cGuard = 0;
+    while (ymCompare(cYm, endYm) <= 0 && cGuard < 240){
+      cGuard++;
+      Object.keys(brandConfigs).forEach(br => {
+        const cfg = brandConfigs[br];
+        const pluggyBillsInMonth = cfg.bills.filter(b => b.dueDate.slice(0, 7) === cYm);
+        if (pluggyBillsInMonth.length > 0){
+          pluggyBillsInMonth.forEach(pluggyBill => {
+            const billTotal = round2(pluggyBill.totalAmount);
+            if (billTotal <= 0.01) return;
+            candidates.push({
+              brand: br,
+              cardName: cfg.cardName,
+              dueYm: cYm,
+              dueDate: pluggyBill.dueDate,
+              closeDate: pluggyBill.closeDate || '',
+              billTotal,
+              source: pluggyBill.source || 'pluggy',
+              pluggyBill,
+              cfg,
+              sameMonthCount: pluggyBillsInMonth.length,
+              paidFromAccount: 0
+            });
+          });
+          return;
+        }
+        if (!cfg.dueDay) return;
+
+        const [dy, dm] = cYm.split('-').map(Number);
+        const dueDate = toDateStr(dy, dm, Math.min(cfg.dueDay, daysInMonth(cYm)));
+        let closeDate = '';
+        if (cfg.closingDay){
+          const closeYm = cfg.dueDay > cfg.closingDay ? cYm : ymAdd(cYm, -1);
+          const [cy, cm] = closeYm.split('-').map(Number);
+          closeDate = toDateStr(cy, cm, Math.min(cfg.closingDay, daysInMonth(closeYm)));
+        }
+
+        const purchasesSum = round2(purchasesByBrandMonth[br][cYm] || 0);
+        let billTotal = 0;
+        let source = '';
+
+        // Prioridade estrita (PROIBIDO somar currentBill + compras!)
+        if (
+          cfg.manualBillAmount !== null &&
+          (cfg.manualBillYm === cYm || (!cfg.manualBillYm && firstActiveDueYmByBrand[br] === cYm))
+        ){
+          billTotal = cfg.manualBillAmount;
+          source = 'manual';
+        } else if (purchasesSum > 0.005){
+          billTotal = purchasesSum;
+          source = 'calc';
+        } else if (
+          br !== 'porto' &&
+          cfg.syncedCard &&
+          Number(cfg.syncedCard.currentBill) > 0.005 &&
+          cfg.syncedCard.balanceDueDate &&
+          String(cfg.syncedCard.balanceDueDate).slice(0, 7) === cYm
+        ){
+          billTotal = round2(Math.abs(Number(cfg.syncedCard.currentBill)));
+          source = 'currentBill';
+        }
+
+        if (billTotal <= 0.01) return;
+
+        candidates.push({
+          brand: br,
+          cardName: cfg.cardName,
+          dueYm: cYm,
+          dueDate,
+          closeDate,
+          billTotal,
+          source,
+          pluggyBill: null,
+          cfg,
+          sameMonthCount: 1,
+          paidFromAccount: 0
+        });
+      });
+      cYm = ymAdd(cYm, 1);
+    }
+
+    if (!candidates.length) return {};
+
+    // Coletar pagamentos reais da conta corrente na janela [startYm - 1 .. endYm + 1]
+    const accountPayments = [];
+    let pYm = ymAdd(startYm, -1);
+    const pEnd = ymAdd(endYm, 1);
+    let pGuard = 0;
+    while (ymCompare(pYm, pEnd) <= 0 && pGuard < 240){
+      pGuard++;
+      rules.forEach(rule => {
+        if (!rule || !rule.startDate) return;
+        if (rule.pilar === 'cartao' || rule.pilar === 'entrada' || rule.pilar === 'economia' || rule.pilar === 'transfer') return;
+        const occ = getRuleOccurrenceForMonth(rule, pYm);
+        if (!occ || occ.amount <= 0.005) return;
+        if (!isInvoicePaymentItem(occ)) return;
+        accountPayments.push({
+          dateStr: occ.dateStr,
+          amount: round2(occ.amount),
+          brand: detectInvoicePaymentBrand(occ)
+        });
+      });
+      pYm = ymAdd(pYm, 1);
+    }
+
+    // Conciliar cada pagamento da conta corrente com NO MÁXIMO 1 fatura (janela [-15, +10] dias, mesma bandeira)
+    accountPayments.forEach(pay => {
+      const inWindow = candidates.filter(cand => {
+        const diff = signedDaysDiffIso(pay.dateStr, cand.dueDate);
+        return diff >= -15 && diff <= 10;
+      });
+      if (!inWindow.length) return;
+      let matching = [];
+      if (pay.brand !== 'default'){
+        matching = inWindow.filter(c => c.brand === pay.brand);
+      } else {
+        const distinctBrands = new Set(inWindow.map(c => c.brand));
+        if (distinctBrands.size === 1) matching = inWindow;
+      }
+      if (!matching.length) return;
+      matching.sort((a, b) => {
+        const dA = Math.abs(signedDaysDiffIso(pay.dateStr, a.dueDate));
+        const dB = Math.abs(signedDaysDiffIso(pay.dateStr, b.dueDate));
+        if (dA !== dB) return dA - dB;
+        return a.dueDate.localeCompare(b.dueDate);
+      });
+      matching[0].paidFromAccount = round2(matching[0].paidFromAccount + pay.amount);
+    });
+
+    // Gerar itens virtuais por mês
+    const resultByMonth = {};
+    candidates.forEach(cand => {
+      const paidFromBills = cand.pluggyBill
+        ? (cand.pluggyBill.isFullPaid ? cand.billTotal : round2(cand.pluggyBill.paidAmount || 0))
+        : 0;
+      const paidFromAccount = round2(cand.paidFromAccount || 0);
+      const totalPaid = round2(Math.max(paidFromBills, paidFromAccount));
+      const baseMeta = {
+        ruleId: cand.sameMonthCount > 1
+          ? ('card_bill_auto_' + cand.brand + '_' + cand.dueDate)
+          : ('card_bill_auto_' + cand.brand + '_' + cand.dueYm),
+        pilar: 'saida',
+        desc: 'Fatura ' + cand.cardName,
+        day: parseInt(cand.dueDate.slice(8, 10), 10),
+        dateStr: cand.dueDate,
+        dueDate: cand.dueDate,
+        closeDate: cand.closeDate,
+        isInstallment: false,
+        isDailyAuto: false,
+        isCardBillAuto: true,
+        billBrand: cand.brand,
+        billTotal: cand.billTotal,
+        billPaid: totalPaid,
+        billSource: cand.source,
+        source: cand.source,
+        billCloseDate: cand.closeDate,
+        closingEstimated: Boolean(cand.cfg && cand.cfg.closingEstimated),
+        closingDay: (cand.cfg && cand.cfg.closingDay) || null,
+        dueDay: (cand.cfg && cand.cfg.dueDay) || null,
+        categoria: 'Cartão de Crédito',
+        cardName: cand.cardName,
+        freq: 'once'
+      };
+
+      if (totalPaid >= cand.billTotal - 0.01){
+        if (!includePaid) return;
+        const paidItem = {
+          ...baseMeta,
+          amount: 0,
+          signed: 0,
+          badge: 'Paga',
+          billStatus: 'paid',
+          isPaid: true,
+          isOverdueUnreconciled: false,
+          status: 'pago'
+        };
+        if (!resultByMonth[cand.dueYm]) resultByMonth[cand.dueYm] = [];
+        resultByMonth[cand.dueYm].push(paidItem);
+        return;
+      }
+
+      const restante = round2(cand.billTotal - totalPaid);
+      if (restante <= 0.01) return;
+
+      // Se houve pagamento parcial mas já existe fatura fechada posterior (ciclo já rolou), não carregar saldo velho no fluxo
+      if (totalPaid > 0.005){
+        const hasNewerClosed = cand.cfg.bills.some(nb => nb && nb.dueDate > cand.dueDate && nb.closeDate && nb.closeDate <= todayStr) ||
+          candidates.some(other => other.brand === cand.brand && other.dueDate > cand.dueDate && other.dueDate <= todayStr);
+        if (hasNewerClosed){
+          if (!includePaid) return;
+          const rolledStatus = cand.dueDate < todayStr ? 'overdue' : 'partial';
+          const rolledItem = {
+            ...baseMeta,
+            amount: restante,
+            signed: 0,
+            badge: rolledStatus === 'overdue' ? 'Vencida' : 'Saldo restante',
+            billStatus: rolledStatus,
+            isPaid: false,
+            isOverdueUnreconciled: cand.dueDate <= todayStr,
+            status: 'previsto'
+          };
+          if (!resultByMonth[cand.dueYm]) resultByMonth[cand.dueYm] = [];
+          resultByMonth[cand.dueYm].push(rolledItem);
+          return;
+        }
+      }
+
+      const isDueToday = cand.dueDate === todayStr;
+      const isPastDue = cand.dueDate < todayStr;
+      const isOverdue = isPastDue || isDueToday;
+      let badge = 'Prevista';
+      let billStatus = 'forecast';
+      if (isDueToday){
+        badge = 'Vence hoje / pendente de conciliação';
+        billStatus = 'due_today';
+      } else if (isPastDue){
+        badge = 'Vencida / pendente de conciliação';
+        billStatus = 'overdue';
+      } else if (totalPaid > 0.005){
+        badge = 'Saldo restante';
+        billStatus = 'partial';
+      } else if (cand.closeDate && cand.closeDate <= todayStr){
+        badge = 'Fechada';
+        billStatus = 'closed';
+      } else if (cand.source === 'pluggy' || cand.source === 'manual' || cand.source === 'currentBill' || (cand.closeDate && cand.closeDate > todayStr && cand.dueYm <= ymAdd(todayYm, 1))){
+        badge = 'Aberta';
+        billStatus = 'open';
+      }
+
+      const item = {
+        ...baseMeta,
+        amount: restante,
+        signed: isOverdue ? 0 : -restante,
+        badge,
+        billStatus,
+        isPaid: false,
+        isOverdueUnreconciled: isOverdue,
+        status: 'previsto'
+      };
+
+      if (!resultByMonth[cand.dueYm]) resultByMonth[cand.dueYm] = [];
+      resultByMonth[cand.dueYm].push(item);
+    });
+
+    Object.keys(resultByMonth).forEach(ymKey => {
+      resultByMonth[ymKey].sort((a, b) => {
+        const cmp = String(a.dueDate || a.dateStr || '').localeCompare(String(b.dueDate || b.dateStr || ''));
+        if (cmp !== 0) return cmp;
+        return String(a.cardName || '').localeCompare(String(b.cardName || ''));
+      });
+    });
+
+    return resultByMonth;
+  }
+
+  function isLoanRecordSettled(ln){
+    if (!ln || typeof ln !== 'object') return true;
+    const st = stripAccents(String(ln.status || '')).toUpperCase().trim();
+    if (st && /^(PAID|PAID_OFF|SETTLED|CLOSED|LIQUIDATED|LIQUIDADO|QUITADO|ENCERRADO|CANCELLED|CANCELADO|FINISHED|COMPLETED)$/.test(st)){
+      return true;
+    }
+    const rawOut = ln.outstandingBalance;
+    if (rawOut !== null && rawOut !== undefined && rawOut !== '' && isFinite(Number(rawOut)) && Math.abs(Number(rawOut)) <= 0.005){
+      return true;
+    }
+    const totalInst = Math.max(0, parseInt(ln.totalInstallments, 10) || 0);
+    const paidInst = Math.max(0, parseInt(ln.paidInstallments, 10) || 0);
+    const remInst = Math.max(0, parseInt(ln.remainingInstallments, 10) || 0);
+    const pastDue = Math.max(0, parseInt(ln.pastDueInstallments, 10) || 0);
+    if (totalInst > 0 && paidInst >= totalInst) return true;
+    if (ln.remainingInstallments !== null && ln.remainingInstallments !== undefined && remInst === 0 && pastDue === 0) return true;
+    return false;
+  }
+
+  function computeMonthlyLoansSummary(stateObj, ofDataObj, targetYm){
+    const ym = (typeof targetYm === 'string' && /^\d{4}-\d{2}$/.test(targetYm)) ? targetYm : viewYm;
+    const emptyRes = {
+      ym,
+      items: [],
+      totalMonthInstallments: 0,
+      includedTotal: 0,
+      informativeTotal: 0,
+      totalOutstandingDebt: 0,
+      additionalCashImpact: 0
+    };
+    if (!ofDataObj || typeof ofDataObj !== 'object') return emptyRes;
+    const loans = Array.isArray(ofDataObj.loans) ? ofDataObj.loans : [];
+    if (!loans.length) return emptyRes;
+    const loanOverrides = (ofDataObj.loanOverrides && typeof ofDataObj.loanOverrides === 'object') ? ofDataObj.loanOverrides : {};
+
+    const rules = Array.isArray(stateObj && stateObj.rules) ? stateObj.rules : [];
+    const monthOutOccs = [];
+    rules.forEach(rule => {
+      if (!rule || (rule.pilar !== 'saida' && rule.pilar !== 'diario')) return;
+      const occ = getRuleOccurrenceForMonth(rule, ym);
+      if (occ && occ.amount > 0.005){
+        monthOutOccs.push({ rule, occ });
+      }
+    });
+
+    const [ty, tm] = ym.split('-').map(Number);
+    const maxD = daysInMonth(ym);
+    const ofApi = getOfApi();
+    const candidates = [];
+
+    loans.forEach(ln => {
+      if (isLoanRecordSettled(ln)) return;
+
+      const linkedEntry = ln.ruleId ? (monthOutOccs.find(e => e.rule && e.rule.id === ln.ruleId) || null) : null;
+      const nextDueStr = /^\d{4}-\d{2}-\d{2}$/.test(String(ln.nextDueDate || '')) ? String(ln.nextDueDate) : '';
+      const totalInst = Math.max(0, parseInt(ln.totalInstallments, 10) || 0);
+      const paidInst = Math.max(0, parseInt(ln.paidInstallments, 10) || 0);
+      const remInst = Math.max(0, parseInt(ln.remainingInstallments, 10) || 0);
+      const pastDue = Math.max(0, parseInt(ln.pastDueInstallments, 10) || 0);
+      const outstandingBalance = round2(Math.abs(Number(ln.outstandingBalance) || 0));
+
+      let inSchedule = false;
+      let monthOffset = 0;
+      let dueDate = '';
+      if (nextDueStr){
+        const startYm = nextDueStr.slice(0, 7);
+        const [sy, sm] = startYm.split('-').map(Number);
+        monthOffset = (ty - sy) * 12 + (tm - sm);
+        const effRem = remInst > 0 ? remInst : (pastDue > 0 || outstandingBalance > 0.005 ? 1 : 0);
+        if (monthOffset >= 0 && monthOffset < effRem){
+          inSchedule = true;
+          const anchorDay = parseInt(nextDueStr.slice(8, 10), 10) || 1;
+          dueDate = toDateStr(ty, tm, Math.min(anchorDay, maxD));
+        }
+      }
+      if (!dueDate && linkedEntry){
+        dueDate = linkedEntry.occ.dateStr;
+      }
+
+      const balloonsInMonth = (Array.isArray(ln.balloonPayments) ? ln.balloonPayments : [])
+        .filter(bp => bp && /^\d{4}-\d{2}-\d{2}$/.test(String(bp.dueDate || '')) && String(bp.dueDate).slice(0, 7) === ym && Number(bp.amount) > 0.005)
+        .map(bp => ({ dueDate: String(bp.dueDate), amount: round2(Math.abs(Number(bp.amount))) }));
+      const balloonMonthTotal = round2(balloonsInMonth.reduce((acc, bp) => acc + bp.amount, 0));
+
+      if (!inSchedule && !linkedEntry && !balloonsInMonth.length) return;
+      if (!dueDate && balloonsInMonth.length) dueDate = balloonsInMonth[0].dueDate;
+
+      // Prioridade estrita da parcela: loanOverrides -> ln.installmentAmount -> fallback resolveLoanInstallmentAmount
+      const ovObj = ln.id && loanOverrides[ln.id] && typeof loanOverrides[ln.id] === 'object' ? loanOverrides[ln.id] : null;
+      const ovVal = ovObj && ovObj.installmentAmount != null ? round2(Math.abs(Number(ovObj.installmentAmount))) : 0;
+      const lnVal = ln.installmentAmount != null && isFinite(Number(ln.installmentAmount)) ? round2(Math.abs(Number(ln.installmentAmount))) : 0;
+
+      let installmentAmount = 0;
+      let installmentSource = 'estimated';
+      let installmentSourceLabel = '~ Estimado';
+
+      if (ovVal > 0.005){
+        installmentAmount = ovVal;
+        installmentSource = 'manual';
+        installmentSourceLabel = 'Manual';
+      } else if (lnVal > 0.005){
+        installmentAmount = lnVal;
+        installmentSource = ln.installmentSource || 'estimated';
+        installmentSourceLabel = ln.installmentSourceLabel ||
+          (installmentSource === 'manual' ? 'Manual' : (installmentSource === 'releases' ? 'Real / releases' : '~ Estimado'));
+      } else if (ofApi && typeof ofApi.resolveLoanInstallmentAmount === 'function'){
+        const resolved = ofApi.resolveLoanInstallmentAmount(ln, null);
+        if (resolved && Number(resolved.amount) > 0.005){
+          installmentAmount = round2(Math.abs(Number(resolved.amount)));
+          installmentSource = resolved.source || 'estimated';
+          installmentSourceLabel = resolved.sourceLabel || (installmentSource === 'releases' ? 'Real / releases' : '~ Estimado');
+        }
+      }
+
+      const regularDue = (inSchedule || linkedEntry) ? installmentAmount : 0;
+      const monthAmount = round2(regularDue + balloonMonthTotal);
+      if (monthAmount <= 0.005) return;
+
+      let installmentLabel = '';
+      if (totalInst > 0 && (inSchedule || linkedEntry)){
+        const curNum = Math.min(totalInst, Math.max(1, paidInst + 1 + Math.max(0, monthOffset)));
+        installmentLabel = `${curNum}/${totalInst}`;
+      } else if (remInst > 0 && (inSchedule || linkedEntry)){
+        installmentLabel = `${Math.max(1, remInst - Math.max(0, monthOffset))} rest.`;
+      }
+
+      candidates.push({
+        id: String(ln.id || ''),
+        ruleId: String(ln.ruleId || ''),
+        name: String(ln.name || 'Empréstimo'),
+        institution: String(ln.institution || ''),
+        dueDate: dueDate || toDateStr(ty, tm, 1),
+        amount: monthAmount,
+        installmentAmount: regularDue > 0.005 ? regularDue : installmentAmount,
+        balloonMonthTotal,
+        balloonsInMonth,
+        allBalloons: Array.isArray(ln.balloonPayments) ? ln.balloonPayments : [],
+        installmentSource,
+        installmentSourceLabel,
+        installmentLabel,
+        totalInstallments: totalInst,
+        paidInstallments: paidInst,
+        remainingInstallments: remInst,
+        pastDueInstallments: pastDue,
+        outstandingBalance,
+        cetAnnual: ln.cetAnnual != null ? Number(ln.cetAnnual) : null,
+        includedInOutflows: false,
+        matchedRuleId: '',
+        matchType: 'none'
+      });
+    });
+
+    // Match 1-para-1 em 2 passes: (1) exato por ruleId; (2) semântico por valor <= 0.05 + categoria/termo
+    const usedRuleIds = new Set();
+
+    // Passo 1: match exato por r.id === ln.ruleId
+    candidates.forEach(item => {
+      if (!item.ruleId) return;
+      const exact = monthOutOccs.find(e => e.rule && e.rule.id === item.ruleId && !usedRuleIds.has(e.rule.id));
+      if (exact){
+        usedRuleIds.add(exact.rule.id);
+        item.includedInOutflows = true;
+        item.matchedRuleId = exact.rule.id;
+        item.matchType = 'exact';
+      }
+    });
+
+    // Passo 2: match semântico 1-para-1 para não casados
+    const loanTermRe = /\b(emprest|financ|parcela|consignad|credito\s*pessoal|ccb|cdc|prestacao|loan)\b/i;
+    candidates.forEach(item => {
+      if (item.includedInOutflows) return;
+      const instNorm = stripAccents(item.institution || '').toLowerCase().trim();
+      const itemDay = parseInt(String(item.dueDate || '').slice(8, 10), 10) || 1;
+      const eligible = monthOutOccs.filter(e => {
+        if (!e.rule || usedRuleIds.has(e.rule.id)) return false;
+        const amtDiff = Math.min(
+          Math.abs(round2(e.occ.amount) - round2(item.installmentAmount)),
+          Math.abs(round2(e.occ.amount) - round2(item.amount))
+        );
+        if (amtDiff > 0.05) return false;
+        const catNorm = stripAccents(e.occ.categoria || '').toLowerCase().trim();
+        const descNorm = stripAccents(e.occ.desc || '').toLowerCase();
+        return catNorm === 'emprestimos' || loanTermRe.test(descNorm);
+      });
+      if (!eligible.length) return;
+      eligible.sort((a, b) => {
+        const aHasInst = instNorm && stripAccents(a.occ.desc || '').toLowerCase().includes(instNorm) ? 0 : 1;
+        const bHasInst = instNorm && stripAccents(b.occ.desc || '').toLowerCase().includes(instNorm) ? 0 : 1;
+        if (aHasInst !== bHasInst) return aHasInst - bHasInst;
+        const dA = Math.abs((a.occ.day || 1) - itemDay);
+        const dB = Math.abs((b.occ.day || 1) - itemDay);
+        return dA - dB;
+      });
+      const chosen = eligible[0];
+      usedRuleIds.add(chosen.rule.id);
+      item.includedInOutflows = true;
+      item.matchedRuleId = chosen.rule.id;
+      item.matchType = 'semantic';
+    });
+
+    candidates.sort((a, b) => {
+      const cmp = String(a.dueDate || '').localeCompare(String(b.dueDate || ''));
+      if (cmp !== 0) return cmp;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+
+    const totalMonthInstallments = round2(candidates.reduce((acc, it) => acc + it.amount, 0));
+    const includedTotal = round2(candidates.filter(it => it.includedInOutflows).reduce((acc, it) => acc + it.amount, 0));
+    const informativeTotal = round2(candidates.filter(it => !it.includedInOutflows).reduce((acc, it) => acc + it.amount, 0));
+    const totalOutstandingDebt = round2(candidates.reduce((acc, it) => acc + it.outstandingBalance, 0));
+
+    return {
+      ym,
+      items: candidates,
+      totalMonthInstallments,
+      includedTotal,
+      informativeTotal,
+      totalOutstandingDebt,
+      additionalCashImpact: 0
+    };
+  }
+
+  function simulateTimeline(customState, targetYm, minStartYm, ofDataOverride){
     const s = customState;
     const baseRef = s.baseMonth || CURRENT_YM;
     let startYm = baseRef;
@@ -363,6 +1024,9 @@
     if (minStartYm && ymCompare(minStartYm, startYm) < 0) startYm = minStartYm;
     const endYm = ymCompare(targetYm, startYm) >= 0 ? targetYm : startYm;
     let runningBalance = startYm === baseRef ? (Number(s.baseBalance) || 0) : 0;
+
+    const ofData = ofDataOverride !== undefined ? ofDataOverride : readOpenFinanceData();
+    const cardBillsByMonth = computeCardBillProjections(s, ofData, startYm, endYm, TODAY_STR);
 
     const monthsMap = {};
     let cursorYm = startYm;
@@ -382,6 +1046,14 @@
       s.rules.forEach(rule => {
         const occ = getRuleOccurrenceForMonth(rule, cursorYm);
         if (occ) itemsByDay[occ.day].push(occ);
+      });
+
+      // Inject virtual card bills by cycle (dueDate)
+      const monthBills = cardBillsByMonth[cursorYm] || [];
+      monthBills.forEach(bItem => {
+        if (bItem && itemsByDay[bItem.day]){
+          itemsByDay[bItem.day].push(bItem);
+        }
       });
 
       // Add daily variable budget if active
@@ -423,7 +1095,9 @@
           if (it.pilar === 'transfer') return;
           delta += it.signed;
           if (it.pilar === 'entrada') sumEntradas += it.amount;
-          else if (it.pilar === 'saida') sumSaidas += it.amount;
+          else if (it.pilar === 'saida'){
+            if (!it.isOverdueUnreconciled) sumSaidas += it.amount;
+          }
           else if (it.pilar === 'cartao') sumCartao += it.amount;
           else if (it.pilar === 'economia') sumEconomias += it.amount;
           else if (it.pilar === 'diario') sumDiarios += it.amount;
@@ -472,8 +1146,8 @@
       sub: 'Gerencie suas caixinhas, metas de reserva e lançamentos recorrentes.'
     },
     openfinance: {
-      title: 'Open Finance',
-      sub: 'Importe extratos OFX/CSV/JSON ou conecte seu Meu Pluggy com privacidade e conciliação de saldo.'
+      title: 'Ajustes',
+      sub: 'Sincronize contas e cartões (Meu Pluggy), concilie saldo real, importe extratos e gerencie backup e Google Sheets.'
     }
   };
 
@@ -652,6 +1326,32 @@
             `;
           }
 
+          if (it.isCardBillAuto){
+            const brand = it.billBrand || resolveCardBrand(it.cardName);
+            const cardDisplay = it.cardName || 'Cartão';
+            const stCls = it.isOverdueUnreconciled
+              ? 'is-overdue'
+              : (it.badge === 'Fechada' ? 'is-closed' : (it.badge === 'Saldo restante' ? 'is-partial' : ''));
+            const valHtml = it.isOverdueUnreconciled
+              ? `<span class="lanc-val c-amber" title="Vencida sem baixa na conta — não descontada do saldo de hoje">${formatBRL(it.amount)}</span>`
+              : `<span class="lanc-val c-red">-${formatBRL(it.amount)}</span>`;
+            return `
+              <div class="lanc-item is-card-bill ${it.isOverdueUnreconciled ? 'is-overdue' : ''}" data-card-brand="${escapeHtml(brand)}">
+                <div class="lanc-head">
+                  <span class="dot dot-saida"></span>
+                  <span class="lanc-title">${escapeHtml(it.desc)}</span>
+                </div>
+                <div class="lanc-meta-row">
+                  <div class="lanc-pills">
+                    <span class="card-pill cc-pill" data-card-brand="${escapeHtml(brand)}">💳 ${escapeHtml(cardDisplay)}</span>
+                    <span class="lanc-tag bill-status ${stCls}">${escapeHtml(it.badge)}</span>
+                  </div>
+                  ${valHtml}
+                </div>
+              </div>
+            `;
+          }
+
           if (it.pilar === 'transfer'){
             const routeHtml = transferRouteHtml(it);
             return `
@@ -786,13 +1486,16 @@
     monthData.days.forEach(d => {
       d.items.forEach(it => {
         if (it.isDailyAuto || it.pilar === 'entrada' || it.pilar === 'economia' || it.pilar === 'transfer') return;
-        if (catScope === 'conta' && it.pilar === 'cartao') return;
+        if (catScope === 'conta' && (it.pilar === 'cartao' || (it.isCardBillAuto && it.signed === 0))) return;
         if (catScope === 'cartao' && it.pilar !== 'cartao') return;
-        if (catScope === 'todos' && hasCartao && isInvoicePaymentItem(it)){
-          excludedInvCount++;
-          excludedInvSum += it.amount;
+        if (catScope === 'todos' && hasCartao && (isInvoicePaymentItem(it) || it.isCardBillAuto)){
+          if (!it.isOverdueUnreconciled){
+            excludedInvCount++;
+            excludedInvSum = round2(excludedInvSum + it.amount);
+          }
           return;
         }
+        if (it.isCardBillAuto && it.isOverdueUnreconciled) return;
         const cat = getItemCategory(it);
         const key = normalizeKey(cat);
         const cur = grouped.get(key) || { cat, total: 0, count: 0 };
@@ -875,9 +1578,33 @@
         const isCartao = it.pilar === 'cartao';
         const safeDate = escapeHtml(dayObj.dateStr);
         const safeRuleId = escapeHtml(it.ruleId);
-        const actionBtn = it.isDailyAuto
-          ? `<button class="btn btn-edit btn-sm" data-edit-daily-budget="1">Editar</button><button class="btn btn-sm" data-toggle-daily="${safeDate}">Pausar hoje</button><button class="btn btn-red btn-sm" data-del-daily-budget="1">Excluir</button>`
-          : `<button class="btn btn-edit btn-sm" data-edit-rule="${safeRuleId}" data-occ-date="${safeDate}">Editar</button><button class="btn btn-red btn-sm" data-del-rule="${safeRuleId}" data-occ-date="${safeDate}">Excluir</button>`;
+        const actionBtn = it.isCardBillAuto
+          ? ''
+          : (it.isDailyAuto
+            ? `<button class="btn btn-edit btn-sm" data-edit-daily-budget="1">Editar</button><button class="btn btn-sm" data-toggle-daily="${safeDate}">Pausar hoje</button><button class="btn btn-red btn-sm" data-del-daily-budget="1">Excluir</button>`
+            : `<button class="btn btn-edit btn-sm" data-edit-rule="${safeRuleId}" data-occ-date="${safeDate}">Editar</button><button class="btn btn-red btn-sm" data-del-rule="${safeRuleId}" data-occ-date="${safeDate}">Excluir</button>`);
+
+        if (it.isCardBillAuto){
+          const brand = it.billBrand || resolveCardBrand(it.cardName);
+          const cardDisplay = it.cardName || 'Cartão';
+          const overdueHint = it.isOverdueUnreconciled
+            ? ' &bull; <span>Não altera saldo de hoje até conciliar pagamento</span>'
+            : '';
+          return `
+            <div class="insp-item is-card-bill ${it.isOverdueUnreconciled ? 'is-overdue' : ''}" data-card-brand="${escapeHtml(brand)}">
+              <div class="insp-info">
+                <div class="insp-name"><span class="dot dot-saida" style="margin-right:5px"></span>${escapeHtml(it.desc)}</div>
+                <div class="insp-meta">
+                  <span class="card-pill cc-pill" data-card-brand="${escapeHtml(brand)}" style="margin-right:4px">💳 ${escapeHtml(cardDisplay)}</span>
+                  ${escapeHtml(it.badge)} &bull;
+                  <strong class="${it.isOverdueUnreconciled ? 'c-amber' : 'c-red'}">${it.isOverdueUnreconciled ? formatBRL(it.amount) : formatSignedBRL(it.signed)}</strong>
+                  ${overdueHint}
+                </div>
+              </div>
+              <div class="insp-acts">${actionBtn}</div>
+            </div>
+          `;
+        }
 
         if (isCartao){
           const brand = resolveCardBrand(it.cardName);
@@ -980,32 +1707,267 @@
     `;
   }
 
+  function formatShortDateBR(isoDate){
+    if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(String(isoDate))) return '—';
+    return String(isoDate).slice(8, 10) + '/' + String(isoDate).slice(5, 7);
+  }
+
+  function getConsolidatedRealBalanceFromOf(ofData){
+    const accs = Array.isArray(ofData && ofData.accounts) ? ofData.accounts : [];
+    const withBal = accs.filter(a => {
+      if (!a) return false;
+      const t = stripAccents(String(a.type || '')).toUpperCase();
+      const st = stripAccents(String(a.subtype || '')).toUpperCase();
+      if (t.includes('CREDIT') || t.includes('CARTAO') || st.includes('CREDIT') || st.includes('CARTAO')) return false;
+      return a.balance !== null && a.balance !== undefined && a.balance !== '' && isFinite(Number(a.balance));
+    });
+    if (!withBal.length) return { hasBalance: false, total: 0, count: 0 };
+    return {
+      hasBalance: true,
+      total: round2(withBal.reduce((acc, a) => acc + Number(a.balance), 0)),
+      count: withBal.length
+    };
+  }
+
+  const RES_BILL_STATUS_UI = {
+    paid:      { label: '✓ Paga',           cls: 'st-ok' },
+    partial:   { label: '◐ Saldo restante', cls: 'st-warn' },
+    overdue:   { label: '⚠ Vencida',        cls: 'st-danger' },
+    due_today: { label: '⏱ Vence hoje',     cls: 'st-warn' },
+    closed:    { label: '● Fechada',        cls: 'st-info' },
+    open:      { label: '○ Aberta',         cls: 'st-info' },
+    forecast:  { label: '◌ Prevista',       cls: 'st-muted' }
+  };
+
+  function renderResumoReconcileStrip(ofData){
+    const stripEl = document.getElementById('resReconcileStrip');
+    if (!stripEl) return;
+    if (viewYm !== CURRENT_YM){
+      stripEl.hidden = true;
+      stripEl.innerHTML = '';
+      return;
+    }
+    const cons = getConsolidatedRealBalanceFromOf(ofData);
+    if (!cons.hasBalance){
+      stripEl.hidden = true;
+      stripEl.innerHTML = '';
+      return;
+    }
+    const todayProj = getTodayProjectedBalance();
+    const delta = round2(cons.total - todayProj);
+    if (Math.abs(delta) <= 1.00){
+      stripEl.hidden = true;
+      stripEl.innerHTML = '';
+      return;
+    }
+    stripEl.hidden = false;
+    stripEl.innerHTML = `
+      <div class="res-reconcile-txt">
+        <span class="res-st-pill st-warn">⚠ Conciliação pendente</span>
+        <span>Diferença entre saldo real (<strong class="cv-num">${escapeHtml(formatBRL(cons.total))}</strong>) e previsto hoje (<strong class="cv-num">${escapeHtml(formatBRL(todayProj))}</strong>): <strong class="cv-num">${escapeHtml(formatSignedBRL(delta))}</strong> &bull; Concilie em <strong>Ajustes</strong>.</span>
+      </div>
+    `;
+  }
+
+  function renderResumoBillsCard(ofData){
+    const el = document.getElementById('resCardBills');
+    if (!el) return;
+    const billsMap = computeCardBillProjections(state, ofData, viewYm, viewYm, TODAY_STR, { includePaid: true });
+    const monthBills = Array.isArray(billsMap[viewYm]) ? billsMap[viewYm] : [];
+
+    const totalBills = round2(monthBills.reduce((acc, b) => acc + (Number(b.billTotal) || 0), 0));
+    const totalPaid = round2(monthBills.reduce((acc, b) => acc + Math.min(Number(b.billTotal) || 0, Number(b.billPaid) || 0), 0));
+    const totalRemaining = round2(Math.max(0, totalBills - totalPaid));
+
+    // Máximo 1 nudge contextual compacto para fechamento estimado ou Porto sem datas
+    const pendingBrands = [];
+    OWN_CARD_BRAND_KEYS.forEach(br => {
+      const cfg = resolveBrandCycleConfig(br, ofData);
+      if (br === 'porto'){
+        if (!cfg.closingDay || !cfg.dueDay){
+          pendingBrands.push(cfg.cardName);
+        }
+      } else if (cfg.closingEstimated || (cfg.syncedCard && (!cfg.closingDay || !cfg.dueDay))){
+        pendingBrands.push(cfg.cardName);
+      }
+    });
+
+    const nudgeHtml = pendingBrands.length > 0 ? `
+      <div class="res-nudge" role="status">
+        <span class="res-nudge-txt">Datas estimadas ou ausentes: <strong>${escapeHtml(pendingBrands.join(', '))}</strong> &bull; Edite em <strong>Ajustes › ⚙ Ciclos &amp; Porto Manual</strong>.</span>
+      </div>
+    ` : '';
+
+    const srcLabels = {
+      pluggy: 'Pluggy (/bills)',
+      manual: 'Fatura manual',
+      calc: 'Compras do ciclo',
+      currentBill: 'Fatura atual (API)'
+    };
+
+    const rowsHtml = monthBills.length > 0 ? `<div class="res-list">${monthBills.map(b => {
+      const brandKey = b.billBrand || resolveCardBrand(b.cardName || '');
+      const cardDisplay = cleanCardNameLabel(b.cardName) || CARD_BRAND_NAMES[brandKey] || 'Cartão';
+      const stUi = RES_BILL_STATUS_UI[b.billStatus] || RES_BILL_STATUS_UI.forecast;
+      const totalAmt = round2(Number(b.billTotal) || 0);
+      const paidAmt = round2(Math.min(totalAmt, Math.max(0, Number(b.billPaid) || 0)));
+      const remAmt = round2(Math.max(0, totalAmt - paidAmt));
+      const isPartialBar = paidAmt > 0.005 && paidAmt < totalAmt - 0.01;
+      const paidPct = isPartialBar ? Math.max(2, Math.min(98, Math.round((paidAmt / totalAmt) * 100))) : 0;
+      const dueShort = formatShortDateBR(b.dueDate || b.dateStr);
+      const closeShort = b.closeDate ? formatShortDateBR(b.closeDate) : (b.closingDay ? ('dia ' + b.closingDay) : 'não informado');
+      const srcTxt = srcLabels[b.source || b.billSource] || 'Ciclo do cartão';
+
+      return `
+        <div class="res-row res-bill-row" data-card-brand="${escapeHtml(brandKey)}">
+          <div class="res-row-main">
+            <div class="res-row-left">
+              <div class="res-row-title-line">
+                <span class="card-pill cc-pill res-brand-pill" data-card-brand="${escapeHtml(brandKey)}">💳 ${escapeHtml(cardDisplay)}</span>
+                <span class="res-st-pill ${escapeHtml(stUi.cls)}">${escapeHtml(stUi.label)}</span>
+              </div>
+              <div class="res-row-meta">
+                <span>Venc. ${escapeHtml(dueShort)}</span>
+                ${b.closingEstimated ? '<span class="res-est-tag">~ Fechamento estimado</span>' : ''}
+              </div>
+            </div>
+            <div class="res-row-right">
+              <strong class="res-row-val cv-num">${escapeHtml(formatBRL(totalAmt))}</strong>
+            </div>
+          </div>
+          ${isPartialBar ? `
+            <div class="res-pay-wrap">
+              <div class="res-pay-bar" role="progressbar" aria-valuenow="${paidPct}" aria-valuemin="0" aria-valuemax="100">
+                <div class="res-pay-fill" style="width:${paidPct}%"></div>
+              </div>
+              <div class="res-pay-txt cv-num">Pago ${escapeHtml(formatBRL(paidAmt))} de ${escapeHtml(formatBRL(totalAmt))} &bull; Resta ${escapeHtml(formatBRL(remAmt))}</div>
+            </div>
+          ` : ''}
+          <details class="res-details">
+            <summary>Detalhes da fatura</summary>
+            <div class="res-details-body">
+              <div><span>Fechamento:</span> <strong>${escapeHtml(closeShort)}${b.closingEstimated ? ' (~ estimado)' : ''}</strong></div>
+              <div><span>Origem:</span> <strong>${escapeHtml(srcTxt)}</strong></div>
+              <div><span>Total / Pago / Resta:</span> <strong class="cv-num">${escapeHtml(formatBRL(totalAmt))} / ${escapeHtml(formatBRL(paidAmt))} / ${escapeHtml(formatBRL(remAmt))}</strong></div>
+            </div>
+          </details>
+        </div>
+      `;
+    }).join('')}</div>` : `
+      <div class="res-empty">
+        <p>Nenhuma fatura prevista para <strong>${escapeHtml(formatMonthShort(viewYm))}</strong>. Configure os ciclos em <strong>Ajustes</strong> se desejar.</p>
+      </div>
+    `;
+
+    el.innerHTML = `
+      <div class="res-card-head">
+        <div>
+          <h2><span>Faturas do Mês</span> <span class="res-month-pill">${escapeHtml(formatMonthShort(viewYm))}</span></h2>
+          ${monthBills.length > 0 ? `<div class="res-head-sub cv-num">Resta <strong>${escapeHtml(formatBRL(totalRemaining))}</strong> &bull; Pago <strong>${escapeHtml(formatBRL(totalPaid))}</strong></div>` : '<div class="res-head-sub">Competência por data de vencimento</div>'}
+        </div>
+        <div class="res-head-total">
+          <strong class="res-total cv-num">${escapeHtml(formatBRL(totalBills))}</strong>
+        </div>
+      </div>
+      ${nudgeHtml}
+      ${rowsHtml}
+    `;
+  }
+
+  function renderResumoLoansCard(ofData){
+    const el = document.getElementById('resMonthlyLoans');
+    if (!el) return;
+    const summary = computeMonthlyLoansSummary(state, ofData, viewYm);
+    const items = summary.items;
+
+    const rowsHtml = items.length > 0 ? `<div class="res-list">${items.map(it => {
+      const dueShort = formatShortDateBR(it.dueDate);
+      const srcCls = it.installmentSource === 'manual' ? 'st-info' : (it.installmentSource === 'releases' ? 'st-ok' : 'st-warn');
+      const countBadge = it.includedInOutflows
+        ? '<span class="res-st-pill st-ok">✓ Incluso em Saídas</span>'
+        : '<span class="res-st-pill st-info">ⓘ Informativo</span>';
+      const progressTxt = it.totalInstallments > 0
+        ? `${it.paidInstallments}/${it.totalInstallments} pagas (${it.remainingInstallments} restantes)`
+        : `${it.remainingInstallments} parcela(s) restante(s)`;
+
+      return `
+        <div class="res-row res-loan-row">
+          <div class="res-row-main">
+            <div class="res-row-left">
+              <div class="res-row-title-line">
+                <strong class="res-loan-name">${escapeHtml(it.name)}</strong>
+                ${countBadge}
+              </div>
+              <div class="res-row-meta">
+                ${it.institution ? `<span>${escapeHtml(it.institution)}</span>` : ''}
+                ${it.installmentLabel ? `<span>Parcela ${escapeHtml(it.installmentLabel)}</span>` : ''}
+                <span>Venc. ${escapeHtml(dueShort)}</span>
+                <span class="res-st-pill ${escapeHtml(srcCls)}">${escapeHtml(it.installmentSourceLabel)}</span>
+              </div>
+            </div>
+            <div class="res-row-right">
+              <strong class="res-row-val cv-num">${escapeHtml(formatBRL(it.amount))}</strong>
+            </div>
+          </div>
+          <details class="res-details">
+            <summary>Saldo devedor &amp; detalhes</summary>
+            <div class="res-details-body">
+              <div><span>Saldo devedor:</span> <strong class="cv-num">${escapeHtml(formatBRL(it.outstandingBalance))}</strong> <span class="res-muted-tag">Fora da soma do mês</span></div>
+              <div><span>Progresso:</span> <strong>${escapeHtml(progressTxt)}</strong></div>
+              ${it.cetAnnual ? `<div><span>CET anual:</span> <strong class="cv-num">${escapeHtml(String(it.cetAnnual).replace('.', ','))}% a.a.</strong></div>` : ''}
+              ${it.allBalloons && it.allBalloons.length > 0 ? `<div><span>Parcelas balão:</span> <strong>${it.allBalloons.length} futura(s)${it.balloonMonthTotal > 0 ? (' • ' + escapeHtml(formatBRL(it.balloonMonthTotal)) + ' neste mês') : ''}</strong></div>` : ''}
+            </div>
+          </details>
+        </div>
+      `;
+    }).join('')}</div>` : `
+      <div class="res-empty">
+        <p>Nenhuma parcela de empréstimo prevista para <strong>${escapeHtml(formatMonthShort(viewYm))}</strong>.</p>
+      </div>
+    `;
+
+    el.innerHTML = `
+      <div class="res-card-head">
+        <div>
+          <h2><span>Empréstimos do Mês</span> <span class="res-month-pill">${escapeHtml(formatMonthShort(viewYm))}</span></h2>
+          <div class="res-head-sub">Não altera saldo adicional (R$ 0,00)</div>
+        </div>
+        <div class="res-head-total">
+          <strong class="res-total cv-num">${escapeHtml(formatBRL(summary.totalMonthInstallments))}</strong>
+        </div>
+      </div>
+      ${rowsHtml}
+    `;
+  }
+
   function renderResumoTab(timeline){
     const mData = timeline[viewYm];
     const perf = mData.closing - mData.opening;
     const custoVida = mData.sumSaidas + mData.sumDiarios;
     const diasMes = daysInMonth(viewYm);
     const diarioMedio = mData.sumDiarios / diasMes;
+    const ofData = readOpenFinanceData();
 
     document.getElementById('resumoKpis').innerHTML = `
       <div class="kpi">
-        <div class="k-head">
-          <div class="k-lbl">Saldo Inicial</div>
-          <button type="button" class="k-edit-btn" data-edit-opening="1" title="Definir saldo inicial deste mês">✎ Editar</button>
-        </div>
-        <div class="k-val ${mData.opening < 0 ? 'c-red' : ''}">${formatBRL(mData.opening)}</div>
+        <div class="k-lbl">Saldo Inicial</div>
+        <div class="k-val cv-num ${mData.opening < 0 ? 'c-red' : ''}">${formatBRL(mData.opening)}</div>
         <div class="k-sub">${getOpeningSubtitle(viewYm)}</div>
       </div>
-      <div class="kpi"><div class="k-lbl">Saldo Previsto no Fim</div><div class="k-val ${mData.closing >= 0 ? 'c-green' : 'c-red'}">${formatBRL(mData.closing)}</div></div>
-      <div class="kpi"><div class="k-lbl">Performance do Mês</div><div class="k-val ${perf >= 0 ? 'c-green' : 'c-red'}">${formatSignedBRL(perf)}</div></div>
-      <div class="kpi"><div class="k-lbl">Economizado no Mês</div><div class="k-val c-amber">${formatBRL(mData.sumEconomias)}</div></div>
+      <div class="kpi"><div class="k-lbl">Saldo Previsto no Fim</div><div class="k-val cv-num ${mData.closing >= 0 ? 'c-green' : 'c-red'}">${formatBRL(mData.closing)}</div></div>
+      <div class="kpi"><div class="k-lbl">Performance do Mês</div><div class="k-val cv-num ${perf >= 0 ? 'c-green' : 'c-red'}">${formatSignedBRL(perf)}</div></div>
+      <div class="kpi"><div class="k-lbl">Economizado no Mês</div><div class="k-val cv-num c-amber">${formatBRL(mData.sumEconomias)}</div></div>
       <div class="kpi">
         <div class="k-lbl">Custo de Vida Total</div>
-        <div class="k-val c-red">${formatBRL(custoVida)}</div>
-        ${mData.sumCartao > 0 ? `<div class="k-sub c-cc">💳 Cartão no mês: ${formatBRL(mData.sumCartao)}</div>` : ''}
+        <div class="k-val cv-num c-red">${formatBRL(custoVida)}</div>
+        ${mData.sumCartao > 0 ? `<div class="k-sub c-cc cv-num">💳 Cartão no mês: ${formatBRL(mData.sumCartao)}</div>` : ''}
       </div>
-      <div class="kpi"><div class="k-lbl">Diário Médio</div><div class="k-val c-purple">${formatBRL(diarioMedio)}/dia</div></div>
+      <div class="kpi"><div class="k-lbl">Diário Médio</div><div class="k-val cv-num c-purple">${formatBRL(diarioMedio)}/dia</div></div>
     `;
+
+    renderResumoReconcileStrip(ofData);
+    renderResumoBillsCard(ofData);
+    renderResumoLoansCard(ofData);
 
     const list12 = [];
     for (let i = 0; i < 12; i++){
@@ -1016,11 +1978,11 @@
     document.getElementById('tbodyMeses').innerHTML = list12.map(m => `
       <tr data-jump-ym="${m.ym}">
         <td>${formatMonthFull(m.ym)}</td>
-        <td>${formatBRL(m.opening)}</td>
-        <td class="c-green">${formatBRL(m.sumEntradas)}</td>
-        <td class="c-red">${formatBRL(m.sumSaidas + m.sumDiarios)}</td>
-        <td class="c-amber">${formatBRL(m.sumEconomias)}</td>
-        <td class="${m.closing >= 0 ? 'c-green' : 'c-red'}" style="font-weight:700">${formatBRL(m.closing)}</td>
+        <td class="cv-num">${formatBRL(m.opening)}</td>
+        <td class="c-green cv-num">${formatBRL(m.sumEntradas)}</td>
+        <td class="c-red cv-num">${formatBRL(m.sumSaidas + m.sumDiarios)}</td>
+        <td class="c-amber cv-num">${formatBRL(m.sumEconomias)}</td>
+        <td class="${m.closing >= 0 ? 'c-green' : 'c-red'} cv-num" style="font-weight:700">${formatBRL(m.closing)}</td>
       </tr>
     `).join('');
 
@@ -1473,6 +2435,8 @@
       return;
     }
 
+    const fCardEl = document.getElementById('fCardName');
+    const simCardName = modalPilar === 'cartao' ? cleanCardNameLabel(fCardEl ? fCardEl.value : '') : '';
     const simRule = {
       id: editingRuleId || 'sim_temp',
       pilar: modalPilar,
@@ -1480,7 +2444,8 @@
       amount,
       startDate: dateVal,
       freq,
-      installments
+      installments,
+      cardName: simCardName
     };
 
     const simulatedState = {
@@ -1513,8 +2478,19 @@
     const alertBox = document.getElementById('simAlertBox');
     if (renderTransferSimAlert(amount)) return;
     if (modalPilar === 'cartao'){
-      alertBox.className = 'sim-alert info';
-      alertBox.textContent = '💳 Compra no Cartão de Crédito: registrada para controle de gastos e categorias sem alterar o saldo da conta corrente (evita dupla contagem com o pagamento da fatura).';
+      const base3m = baseTimeline[plus3Ym] ? baseTimeline[plus3Ym].closing : baseEnd;
+      const impactedByBill = Math.abs(simEnd - baseEnd) >= 0.01 || Math.abs(sim3m - base3m) >= 0.01;
+      if (firstNegDay){
+        const fmtD = firstNegDay.dateStr.split('-').reverse().join('/');
+        alertBox.className = 'sim-alert warn';
+        alertBox.textContent = `Atenção (Cartão ${simCardName || 'de Crédito'}): não desconta hoje, mas no vencimento da fatura seu saldo ficará negativo em ${fmtD} (menor saldo: ${formatBRL(lowestBal)}).`;
+      } else if (impactedByBill && simCardName){
+        alertBox.className = 'sim-alert ok';
+        alertBox.textContent = `💳 Compra no Cartão ${simCardName}: não desconta hoje e entra na fatura do vencimento mantendo seu saldo positivo nos próximos 3 meses.`;
+      } else {
+        alertBox.className = 'sim-alert info';
+        alertBox.textContent = '💳 Compra no Cartão de Crédito: registrada para controle de gastos e categorias sem alterar o saldo da conta corrente (evita dupla contagem com o pagamento da fatura).';
+      }
       return;
     }
     if (firstNegDay){
@@ -2087,7 +3063,7 @@
   });
   attachCurrencyMask(document.getElementById('fVal'), 0);
   document.getElementById('fVal').addEventListener('input', updateImpactSimulation);
-  ['fTransferFrom', 'fTransferTo'].forEach(id => {
+  ['fTransferFrom', 'fTransferTo', 'fCardName'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('change', updateImpactSimulation);
   });
@@ -2658,7 +3634,9 @@ function doPost(e) {
   }
 
   function buildSyncPayload(){
-    const lancamentos = (state.rules || []).map(r => {
+    const lancamentos = (state.rules || [])
+      .filter(r => r && !r.isCardBillAuto && !r.isDailyAuto && !String(r.id || '').startsWith('card_bill_auto_') && String(r.id || '') !== 'daily_auto')
+      .map(r => {
       const dataIso = normalizeDateISO(r.startDate || TODAY_STR);
       const tipo = ['entrada', 'saida', 'cartao', 'economia', 'diario', 'transfer'].includes(r.pilar) ? r.pilar : 'saida';
       const rec = tipo === 'transfer' ? 'unico' : freqToRecorrencia(r.freq);
@@ -2769,6 +3747,12 @@ function doPost(e) {
               ? (String(row.categoria || '').trim().slice(0, 48) || TRANSFER_CATEGORY)
               : String(row.categoria || '').trim().slice(0, 48),
             cardName: pilar === 'cartao' ? cleanCardNameLabel(row.cartao || row.cardName || '') : '',
+            ...(pilar === 'cartao' && prevLocal && prevLocal.pilar === 'cartao' ? {
+              ...(prevLocal.billId ? { billId: String(prevLocal.billId) } : {}),
+              ...(prevLocal.billYm ? { billYm: String(prevLocal.billYm) } : {}),
+              ...(prevLocal.billForecastDate ? { billForecastDate: String(prevLocal.billForecastDate) } : {}),
+              ...(prevLocal.billPostDate ? { billPostDate: String(prevLocal.billPostDate) } : {})
+            } : {}),
             ...(isTr ? {
               fromAccount: normalizeOwnAccountName(row.conta_origem || row.fromAccount || ''),
               toAccount: normalizeOwnAccountName(row.conta_destino || row.toAccount || ''),
@@ -2806,6 +3790,11 @@ function doPost(e) {
               const limTot = round2(Math.max(0, Number(c.limite_total) || 0));
               const limDisp = round2(Math.max(0, Number(c.limite_disponivel) || 0));
               const brand = (aliasBrand && CARD_BRAND_NAMES[aliasBrand]) ? aliasBrand : resolveCardBrand(nome + ' ' + emissor);
+              const closeIso = c.fechamento ? normalizeDateISO(c.fechamento) : (prev ? (prev.balanceCloseDate || '') : '');
+              const dueIso = c.vencimento ? normalizeDateISO(c.vencimento) : (prev ? (prev.balanceDueDate || '') : '');
+              const cycOv = (ofObj.cardCycles && brand && ofObj.cardCycles[brand]) ? ofObj.cardCycles[brand] : null;
+              const closeIsoDay = /^\d{4}-\d{2}-\d{2}$/.test(closeIso) ? sanitizeCycleDayNum(closeIso.slice(8, 10)) : null;
+              const dueIsoDay = /^\d{4}-\d{2}-\d{2}$/.test(dueIso) ? sanitizeCycleDayNum(dueIso.slice(8, 10)) : null;
               return {
                 id: cid,
                 source: prev ? (prev.source || 'sheets') : 'sheets',
@@ -2818,8 +3807,14 @@ function doPost(e) {
                 currentBill: round2(Math.abs(Number(c.fatura_atual) || 0)),
                 creditLimit: limTot > 0 ? limTot : null,
                 availableCreditLimit: limTot > 0 ? limDisp : null,
-                balanceCloseDate: c.fechamento ? normalizeDateISO(c.fechamento) : '',
-                balanceDueDate: c.vencimento ? normalizeDateISO(c.vencimento) : '',
+                balanceCloseDate: closeIso,
+                balanceDueDate: dueIso,
+                apiClosingDay: closeIsoDay || (prev ? (prev.apiClosingDay || null) : null),
+                apiDueDay: dueIsoDay || (prev ? (prev.apiDueDay || null) : null),
+                closingDay: (cycOv && cycOv.manualClosing && sanitizeCycleDayNum(cycOv.closingDay)) ? sanitizeCycleDayNum(cycOv.closingDay) : (closeIsoDay || (prev ? (prev.closingDay || null) : null)),
+                dueDay: (cycOv && cycOv.manualDue && sanitizeCycleDayNum(cycOv.dueDay)) ? sanitizeCycleDayNum(cycOv.dueDay) : (dueIsoDay || (prev ? (prev.dueDay || null) : null)),
+                bills: (prev && Array.isArray(prev.bills)) ? prev.bills : [],
+                billsUpdatedAt: (prev && prev.billsUpdatedAt) ? String(prev.billsUpdatedAt) : '',
                 txCount: prev ? (Number(prev.txCount) || 0) : 0,
                 updatedAt: String(c.atualizado_em || new Date().toISOString())
               };
@@ -3143,6 +4138,24 @@ function doPost(e) {
         skippedCount++;
         return;
       }
+      const billId = pilar === 'cartao' && item.billId ? String(item.billId).trim().slice(0, 64) : '';
+      const billForecastDate = pilar === 'cartao' && /^\d{4}-\d{2}$/.test(String(item.billForecastDate || item.billYm || '').trim())
+        ? String(item.billForecastDate || item.billYm).trim()
+        : '';
+      const billPostDate = pilar === 'cartao' && /^\d{4}-\d{2}-\d{2}$/.test(String(item.billPostDate || '').trim())
+        ? String(item.billPostDate).trim()
+        : '';
+      const applyCardMetaFields = (obj) => {
+        if (pilar === 'cartao'){
+          if (billId) obj.billId = billId;
+          if (billForecastDate) {
+            obj.billYm = billForecastDate;
+            obj.billForecastDate = billForecastDate;
+          }
+          if (billPostDate) obj.billPostDate = billPostDate;
+        }
+        return obj;
+      };
       const status = ['efetivado', 'previsto', 'simulacao'].includes(item.status)
         ? item.status
         : (startDate <= TODAY_STR ? 'efetivado' : 'previsto');
@@ -3167,7 +4180,7 @@ function doPost(e) {
           return;
         }
         const nextId = (!existingIndexMap.has(id) || id === replaceTargetId) ? id : prev.id;
-        state.rules[repIdx] = applyTransferFields({
+        state.rules[repIdx] = applyCardMetaFields(applyTransferFields({
           ...prev,
           id: nextId,
           pilar,
@@ -3182,7 +4195,7 @@ function doPost(e) {
           categoria,
           cardName: cardName || prev.cardName || '',
           status
-        });
+        }));
         if (nextId !== replaceTargetId){
           existingIndexMap.delete(replaceTargetId);
           existingIndexMap.set(nextId, repIdx);
@@ -3203,7 +4216,7 @@ function doPost(e) {
             skippedCount++;
             return;
           }
-          state.rules[exIdx] = applyTransferFields({
+          state.rules[exIdx] = applyCardMetaFields(applyTransferFields({
             ...prev,
             id: prev.id,
             pilar,
@@ -3218,7 +4231,7 @@ function doPost(e) {
             categoria,
             cardName: cardName || prev.cardName || '',
             status
-          });
+          }));
           updatedCount++;
         } else {
           skippedCount++;
@@ -3227,7 +4240,7 @@ function doPost(e) {
       }
 
       existingIndexMap.set(id, state.rules.length);
-      state.rules.push(applyTransferFields({
+      state.rules.push(applyCardMetaFields(applyTransferFields({
         id,
         pilar,
         desc,
@@ -3242,7 +4255,7 @@ function doPost(e) {
         cardName,
         status,
         criadoEm: String(item.criadoEm || nowIso)
-      }));
+      })));
       addedCount++;
     });
 
@@ -3403,7 +4416,34 @@ function doPost(e) {
     TODAY_STR,
     CURRENT_YM,
     getViewYm: () => viewYm,
-    round2
+    setViewYm: (ym) => {
+      if (typeof ym === 'string' && /^\d{4}-\d{2}$/.test(ym)){
+        viewYm = ym;
+        renderAll();
+      }
+    },
+    getActiveTab: () => activeTab,
+    setActiveTab: (tab) => {
+      if (!FIN_TAB_META[tab]) return;
+      activeTab = tab;
+      document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', t.dataset.tab === activeTab ? 'true' : 'false'));
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      const pEl = document.getElementById('panel-' + activeTab);
+      if (pEl) pEl.classList.add('active');
+      renderAll();
+    },
+    getSheetsSyncInfo: () => ({
+      connected: Boolean(readSyncUrl() && readSyncToken()),
+      lastSync: readLastSync(),
+      statusKind: syncStatusKind,
+      statusMsg: syncStatusMsg
+    }),
+    round2,
+    simulateTimeline,
+    computeCardBillProjections,
+    computeMonthlyLoansSummary,
+    isInvoicePaymentItem,
+    detectInvoicePaymentBrand
   };
 
   renderAll();
